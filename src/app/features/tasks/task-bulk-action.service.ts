@@ -4,6 +4,8 @@ import { MatDialog } from '@angular/material/dialog';
 import { firstValueFrom } from 'rxjs';
 import { first } from 'rxjs/operators';
 import { TaskService } from './task.service';
+import { TomorrowPlanningViewService } from '../tomorrow-planning/tomorrow-planning-view.service';
+import { isTaskCompletionAllowed } from '../tomorrow-planning/tomorrow-planning.util';
 import { TaskMultiSelectService } from './task-multi-select.service';
 import { TaskMoveToProjectService } from './task-move-to-project.service';
 import { ProjectService } from '../project/project.service';
@@ -88,6 +90,7 @@ export class TaskBulkActionService {
   private readonly _translateStore = inject(TranslateStore);
   private readonly _issueSyncState = inject(IssueSyncStateService);
   private readonly _datePipe = inject(LocaleDatePipe);
+  private readonly _tomorrowPlanningView = inject(TomorrowPlanningViewService);
 
   private readonly _taskEntities = this._store.selectSignal(selectTaskEntities);
 
@@ -129,10 +132,20 @@ export class TaskBulkActionService {
   }
 
   async markDone(): Promise<void> {
-    const tasks = orderForMarkDone(
+    let tasks = orderForMarkDone(
       this._resolveInVisualOrder().filter((t) => !t.isDone),
       this._taskService.currentTaskId(),
     );
+    // Planning-only view: completing a running task would stop its timer.
+    if (this._tomorrowPlanningView.isActive()) {
+      tasks = tasks.filter((t) =>
+        isTaskCompletionAllowed(
+          true,
+          this._taskService.currentTaskId() === t.id ||
+            this._taskService.trackedTaskIds().includes(t.id),
+        ),
+      );
+    }
     if (!tasks.length) {
       this._snackNothingToDo();
       return;
@@ -450,6 +463,7 @@ export class TaskBulkActionService {
   }
 
   async addToToday(): Promise<void> {
+    if (this._tomorrowPlanningView.isActive()) return;
     const todayStr = this._dateService.todayStr();
     const tasks = this._resolveInVisualOrder().filter(
       (t) =>

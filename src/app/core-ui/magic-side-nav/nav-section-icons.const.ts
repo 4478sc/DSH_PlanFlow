@@ -2,6 +2,7 @@
 // and the main header title so the same section reads identically in both.
 export const NAV_SECTION_ICON = {
   PLANNER: 'edit_calendar',
+  TOMORROW: 'event',
   SCHEDULE: 'schedule',
   BOARDS: 'grid_view',
   HABITS: 'heart_check',

@@ -7,6 +7,7 @@ import { getOverdueIdsInTodayOrder, TaskDueEffects } from './task-due.effects';
 import { GlobalTrackingIntervalService } from '../../../core/global-tracking-interval/global-tracking-interval.service';
 import { SyncWrapperService } from '../../../imex/sync/sync-wrapper.service';
 import { AddTasksForTomorrowService } from '../../add-tasks-for-tomorrow/add-tasks-for-tomorrow.service';
+import { TomorrowPlanningRolloverService } from '../../tomorrow-planning/tomorrow-planning-rollover.service';
 import { SyncTriggerService } from '../../../imex/sync/sync-trigger.service';
 import {
   selectAllTasks,
@@ -118,7 +119,9 @@ describe('TaskDueEffects', () => {
       'AddTasksForTomorrowService',
       ['addAllDueToday'],
     );
-    addTasksForTomorrowServiceSpy.addAllDueToday.and.returnValue(of(undefined));
+    addTasksForTomorrowServiceSpy.addAllDueToday.and.returnValue(
+      Promise.resolve(undefined),
+    );
 
     const hydrationStateServiceSpy = jasmine.createSpyObj('HydrationStateService', [
       'isApplyingRemoteOps',
@@ -156,6 +159,12 @@ describe('TaskDueEffects', () => {
         {
           provide: AddTasksForTomorrowService,
           useValue: addTasksForTomorrowServiceSpy,
+        },
+        {
+          provide: TomorrowPlanningRolloverService,
+          useValue: {
+            rolloverToToday: jasmine.createSpy().and.returnValue(Promise.resolve()),
+          },
         },
         {
           provide: SyncTriggerService,
@@ -682,7 +691,17 @@ describe('TaskDueEffects', () => {
           },
           {
             provide: AddTasksForTomorrowService,
-            useValue: { addAllDueToday: jasmine.createSpy().and.returnValue(of(void 0)) },
+            useValue: {
+              addAllDueToday: jasmine
+                .createSpy()
+                .and.returnValue(Promise.resolve(undefined)),
+            },
+          },
+          {
+            provide: TomorrowPlanningRolloverService,
+            useValue: {
+              rolloverToToday: jasmine.createSpy().and.returnValue(Promise.resolve()),
+            },
           },
           {
             provide: SyncTriggerService,

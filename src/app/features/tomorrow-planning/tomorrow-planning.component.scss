@@ -1,0 +1,57 @@
+@use '../../../styles/_globals.scss' as *;
+
+:host {
+  display: block;
+  height: 100%;
+  overflow: hidden;
+}
+
+.tomorrow-wrapper {
+  height: 100%;
+  overflow-x: hidden;
+  @include scrollYImportant();
+  padding: var(--s2) var(--s2) var(--s8);
+}
+
+.tomorrow-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--s);
+  padding-bottom: var(--s);
+}
+
+.no-section,
+.section-container {
+  margin-bottom: var(--s3);
+}
+
+.section-container {
+  ::ng-deep > collapsible > .collapsible-header > button[mat-icon-button] {
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-color-muted);
+    border: none;
+    opacity: 0;
+    transition: opacity var(--transition-duration-m) ease;
+  }
+
+  &:hover,
+  &:focus-within {
+    ::ng-deep > collapsible > .collapsible-header > button[mat-icon-button] {
+      opacity: 1;
+    }
+  }
+
+  :host-context(.isTouchOnly) & {
+    ::ng-deep > collapsible > .collapsible-header > button[mat-icon-button] {
+      opacity: 1;
+    }
+  }
+}
+
+.empty-state {
+  text-align: center;
+  color: var(--text-color-muted);
+  padding: var(--s4) var(--s2);
+}

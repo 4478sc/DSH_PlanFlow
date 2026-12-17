@@ -6,6 +6,13 @@ import { map, take } from 'rxjs/operators';
 import { TODAY_TAG } from '../tag/tag.const';
 import { Section } from './section.model';
 import { isValidSectionContext, sanitizeSectionTitle } from './section.util';
+import {
+  DAYPART_SLOTS,
+  TODAY_DAYPART_SECTION_IDS,
+  DaypartSlot,
+  getTomorrowPlanningContextId,
+  getTomorrowPlanningSectionId,
+} from './section-daypart.util';
 import { WorkContextType } from '../work-context/work-context.model';
 import {
   addSection,
@@ -66,17 +73,68 @@ export class SectionService {
    * and retrying creates only missing sections, without touching tasks or order.
    */
   createTodayDaypartSections(titles: readonly [string, string, string]): void {
-    this.getSectionsByContextId$(TODAY_TAG.id)
+    this._createDaypartSections(
+      TODAY_TAG.id,
+      (slot) => TODAY_DAYPART_SECTION_IDS[slot],
+      titles,
+      true,
+    );
+  }
+
+  /**
+   * Adds the three daypart slots for the date-scoped Tomorrow plan. Only the
+   * stable slot ID dedupes here: a matching translated title is display text,
+   * not the slot's identity.
+   */
+  createTomorrowDaypartSections(
+    dayStr: string,
+    titles: readonly [string, string, string],
+  ): void {
+    this._createDaypartSections(
+      getTomorrowPlanningContextId(dayStr),
+      (slot) => getTomorrowPlanningSectionId(dayStr, slot),
+      titles,
+      false,
+    );
+  }
+
+  /** Creates one custom date-scoped Tomorrow section with a stable slot key. */
+  addTomorrowSection(title: string, dayStr: string): string | null {
+    const contextId = getTomorrowPlanningContextId(dayStr);
+    if (!isValidSectionContext(contextId, WorkContextType.TAG)) return null;
+    const id = getTomorrowPlanningSectionId(dayStr, nanoid());
+    this._store.dispatch(
+      addSection({
+        section: {
+          id,
+          contextId,
+          contextType: WorkContextType.TAG,
+          title: sanitizeSectionTitle(title),
+          isExpanded: true,
+          taskIds: [],
+        },
+      }),
+    );
+    return id;
+  }
+
+  private _createDaypartSections(
+    contextId: string,
+    idForSlot: (slot: DaypartSlot) => string,
+    titles: readonly [string, string, string],
+    isDedupeByTitle: boolean,
+  ): void {
+    this.getSectionsByContextId$(contextId)
       .pipe(take(1))
       .subscribe((sections) => {
-        const parts = ['morning', 'afternoon', 'evening'] as const;
-        parts.forEach((part, index) => {
-          const id = 'today-daypart-' + part;
+        DAYPART_SLOTS.forEach((slot, index) => {
+          const id = idForSlot(slot);
           const title = sanitizeSectionTitle(titles[index]);
           if (
             sections.some(
               (section) =>
-                section.id === id || sanitizeSectionTitle(section.title) === title,
+                section.id === id ||
+                (isDedupeByTitle && sanitizeSectionTitle(section.title) === title),
             )
           )
             return;
@@ -84,7 +142,7 @@ export class SectionService {
             addSection({
               section: {
                 id,
-                contextId: TODAY_TAG.id,
+                contextId,
                 contextType: WorkContextType.TAG,
                 title,
                 isExpanded: true,

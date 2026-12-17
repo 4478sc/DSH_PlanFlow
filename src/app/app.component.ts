@@ -73,6 +73,7 @@ import { TagService } from './features/tag/tag.service';
 import { ContextMenuComponent } from './ui/context-menu/context-menu.component';
 import { WorkContextType } from './features/work-context/work-context.model';
 import { SectionService } from './features/section/section.service';
+import { TomorrowPlanningViewService } from './features/tomorrow-planning/tomorrow-planning-view.service';
 import { DialogPromptComponent } from './ui/dialog-prompt/dialog-prompt.component';
 import { TODAY_TAG } from './features/tag/tag.const';
 import { openWorkContextSettingsDialog } from './features/work-context/dialog-work-context-settings/open-work-context-settings-dialog';
@@ -196,6 +197,14 @@ export class AppComponent implements OnDestroy, AfterViewInit {
   // rules applied) instead of the project or tag that was open before.
   readonly viewAddTarget = computed(
     () => this._viewTaskListRegistry.addTarget()?.newTaskTarget() ?? null,
+  );
+  // The global add-task bar defaults to tomorrow only while the opt-in
+  // Tomorrow planning view is open; Today and every other page are unchanged.
+  private readonly _tomorrowPlanningView = inject(TomorrowPlanningViewService);
+  readonly addTaskPlanForDay = computed(() =>
+    this._tomorrowPlanningView.isActive()
+      ? this._tomorrowPlanningView.tomorrowStr()
+      : undefined,
   );
   readonly globalThemeService = inject(GlobalThemeService);
   readonly _store = inject(Store);

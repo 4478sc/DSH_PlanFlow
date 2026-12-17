@@ -15,6 +15,7 @@ import { TaskBulkActionService } from './task-bulk-action.service';
 import { taskToMarkdownChecklist } from './task-to-markdown-checklist';
 import { GROUP_NAV_SELECTOR } from '../../ui/collapsible/collapsible.component';
 import { findAdjacentFocusable } from '../../util/find-adjacent-focusable';
+import { TomorrowPlanningViewService } from '../tomorrow-planning/tomorrow-planning-view.service';
 
 type TaskId = string;
 
@@ -55,6 +56,7 @@ export class TaskShortcutService {
   private readonly _configService = inject(GlobalConfigService);
   private readonly _multiSelect = inject(TaskMultiSelectService);
   private readonly _bulkActions = inject(TaskBulkActionService);
+  private readonly _tomorrowPlanningView = inject(TomorrowPlanningViewService);
   readonly isTimeTrackingEnabled = computed(
     () => this._configService.appFeatures().isTimeTrackingEnabled,
   );
@@ -70,6 +72,16 @@ export class TaskShortcutService {
     if (!cfg) return false;
 
     const keys = cfg.keyboard;
+    // The Tomorrow planning view is planning-only. Its task rows must not run
+    // the default "schedule for today" shortcut that every other list offers.
+    if (
+      this._tomorrowPlanningView.isActive() &&
+      checkKeyCombo(ev, keys.taskScheduleToday)
+    ) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      return true;
+    }
     const focusedTaskId: TaskId | null = getDomFocusedTaskId();
     const plannerRow = document.activeElement?.closest<HTMLElement>(
       'planner-task[data-task-selectable="true"]',
@@ -128,6 +140,11 @@ export class TaskShortcutService {
     // Handle togglePlay specially - it works with focusedTaskId OR selectedTaskId
     // This allows starting time tracking from Schedule view where tasks are selected but not focused
     if (checkKeyCombo(ev, keys.togglePlay) && this.isTimeTrackingEnabled()) {
+      if (this._tomorrowPlanningView.isActive()) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        return true;
+      }
       if (focusedTaskId) {
         // Focused task exists - delegate to the task component
         this._handleTaskShortcut(focusedTaskId, 'togglePlayPause');
@@ -558,6 +575,10 @@ export class TaskShortcutService {
     if (!cfg) return false;
 
     if (checkKeyCombo(ev, cfg.keyboard.togglePlay) && this.isTimeTrackingEnabled()) {
+      if (this._tomorrowPlanningView.isActive()) {
+        ev.preventDefault();
+        return true;
+      }
       // Check for selected task (e.g., from Schedule view)
       const selectedId = this._taskService.selectedTaskId();
       if (selectedId) {

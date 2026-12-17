@@ -1,0 +1,117 @@
+<div
+  class="tomorrow-wrapper"
+  cdkDropListGroup
+>
+  <div class="tomorrow-toolbar">
+    <button
+      (click)="showAddTaskBar()"
+      mat-stroked-button
+      class="tomorrow-add-btn"
+    >
+      <mat-icon>playlist_add</mat-icon>
+      {{ T.WW.ADD_MORE | translate }}
+    </button>
+    <button
+      class="project-settings-btn"
+      mat-icon-button
+      [matMenuTriggerFor]="tomorrowMenu"
+      [matTooltip]="T.G.MORE_ACTIONS | translate"
+      [attr.aria-label]="T.G.MORE_ACTIONS | translate"
+    >
+      <mat-icon>more_vert</mat-icon>
+    </button>
+    <mat-menu #tomorrowMenu="matMenu">
+      <button
+        mat-menu-item
+        (click)="createDaypartSections()"
+      >
+        <mat-icon>view_agenda</mat-icon>
+        {{ T.MH.CREATE_DAYPART_SECTIONS | translate }}
+      </button>
+      <button
+        mat-menu-item
+        (click)="addSection()"
+      >
+        <mat-icon>add</mat-icon>
+        {{ T.MH.ADD_SECTION | translate }}
+      </button>
+    </mat-menu>
+  </div>
+
+  @if (!tasks().length) {
+    <div class="empty-state">
+      <p>{{ T.WW.NO_PLANNED_TASKS | translate }}</p>
+    </div>
+  }
+
+  @let bySection = tasksBySection();
+  <div
+    class="sections-wrapper"
+    data-section-selection-scope
+    cdkDropList
+    [cdkDropListEnterPredicate]="acceptSectionDragOnly"
+    (cdkDropListDropped)="dropSection($event)"
+  >
+    <div class="no-section">
+      <task-list
+        [tasks]="bySection.noSection"
+        [isSortingDisabled]="true"
+        [listId]="'PARENT'"
+        [listModelId]="'UNDONE'"
+      ></task-list>
+    </div>
+    @for (section of sections(); track section.id) {
+      <div
+        class="section-container"
+        cdkDrag
+        [cdkDragData]="section"
+        [cdkDragStartDelay]="dragDelayForTouch()"
+        [cdkDragLockAxis]="'y'"
+      >
+        <collapsible
+          class="task-section"
+          [title]="section.title + ' (' + bySection.dict[section.id].length + ')'"
+          [isIconBefore]="true"
+          [isExpanded]="section.isExpanded !== false"
+          (isExpandedChange)="
+            sectionService.updateSection(section.id, { isExpanded: $event })
+          "
+          [isTitleDragHandle]="true"
+        >
+          <ng-container actions>
+            <button
+              mat-icon-button
+              [matMenuTriggerFor]="sectionMenu"
+              [attr.aria-label]="T.WW.SECTION_OPTIONS | translate"
+              (click)="$event.stopPropagation()"
+            >
+              <mat-icon>more_vert</mat-icon>
+            </button>
+            <mat-menu #sectionMenu="matMenu">
+              <button
+                mat-menu-item
+                (click)="editSection(section)"
+              >
+                <mat-icon>edit</mat-icon>
+                {{ T.G.EDIT | translate }}
+              </button>
+              <button
+                mat-menu-item
+                (click)="deleteSection(section.id)"
+              >
+                <mat-icon>delete</mat-icon>
+                {{ T.G.DELETE | translate }}
+              </button>
+            </mat-menu>
+          </ng-container>
+
+          <task-list
+            [tasks]="bySection.dict[section.id]"
+            [listId]="'PARENT'"
+            [listModelId]="section.id"
+          ></task-list>
+        </collapsible>
+      </div>
+    }
+  </div>
+</div>

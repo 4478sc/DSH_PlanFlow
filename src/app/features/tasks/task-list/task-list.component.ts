@@ -62,6 +62,7 @@ import { DateService } from '../../../core/date/date.service';
 import { canDropTaskIntoSubTaskList } from '../util/can-convert-task-to-sub-task';
 import { TODAY_TAG } from '../../tag/tag.const';
 import { TaskMultiSelectService } from '../task-multi-select.service';
+import { TomorrowPlanningViewService } from '../../tomorrow-planning/tomorrow-planning-view.service';
 import { VIEW_TASK_LIST } from '../view-task-list.token';
 
 export type TaskListId = 'PARENT' | 'SUB';
@@ -124,6 +125,7 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
   readonly multiDrag = inject(TaskMultiDragService);
   private _taskService = inject(TaskService);
   private _workContextService = inject(WorkContextService);
+  private _tomorrowPlanningView = inject(TomorrowPlanningViewService);
   private _store = inject(Store);
   private _sectionService = inject(SectionService);
   private _issueService = inject(IssueService);
@@ -227,7 +229,9 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
     if (isTouchActive()) {
       performHapticFeedback('longPress');
     }
-    this.multiDrag.start(task);
+    if (!this._tomorrowPlanningView.isActive()) {
+      this.multiDrag.start(task);
+    }
     // External schedule/tag drops remain single-task paths.
     this._scheduleExternalDragService.setActiveTask(
       this.multiDrag.ids().length > 1 ? null : task,
@@ -635,7 +639,11 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
   }
 
   private _isListGroupDrag(): boolean {
-    return !this.isInView && this.multiDrag.isListGroupDrag();
+    return (
+      !this.isInView &&
+      !this._tomorrowPlanningView.isActive() &&
+      this.multiDrag.isListGroupDrag()
+    );
   }
 
   /**
@@ -688,7 +696,16 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
   ): void {
     const isSrcRegularList = src === 'DONE' || src === 'UNDONE';
     const isTargetRegularList = target === 'DONE' || target === 'UNDONE';
-    const workContextId = this._workContextService.activeWorkContextId as string;
+    // Tomorrow sections belong to their own date-scoped context, never to the
+    // work context that happened to be open before. Section ops use that
+    // explicit context so a drop cannot reorder Today's list by mistake.
+    const isTomorrow = this._tomorrowPlanningView.isActive();
+    const workContextId = isTomorrow
+      ? this._tomorrowPlanningView.tomorrowContextId()
+      : (this._workContextService.activeWorkContextId as string);
+    const workContextType = isTomorrow
+      ? WorkContextType.TAG
+      : (this._workContextService.activeWorkContextType as WorkContextType);
 
     // Handle LATER_TODAY - prevent any moves to or from this list
     if (src === 'LATER_TODAY' || target === 'LATER_TODAY') {
@@ -717,7 +734,9 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
       this._store.dispatch(
         TaskSharedActions.convertToMainTask({
           task: draggedTask ?? ({ id: taskId, parentId: src } as TaskWithSubTasks),
-          isPlanForToday: this._workContextService.activeWorkContextId === TODAY_TAG.id,
+          isPlanForToday:
+            !this._tomorrowPlanningView.isActive() &&
+            this._workContextService.activeWorkContextId === TODAY_TAG.id,
           afterTaskId,
           isDone,
           today: this._dateService.todayStr(),
@@ -787,8 +806,6 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
         // relative order of all unmoved items, so any sectioned tasks
         // interleaved before the anchor stay where they are and the
         // displayed no-section order is correct.
-        const workContextType = this._workContextService
-          .activeWorkContextType as WorkContextType;
         const afterTaskId = getAnchorFromDragDrop(taskId, newOrderedIds);
         this._sectionService.removeTaskFromSection(
           src as string,
@@ -803,8 +820,6 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
 
     if (isSrcRegularList && isTargetRegularList) {
       // move inside today
-      const workContextType = this._workContextService
-        .activeWorkContextType as WorkContextType;
       const afterTaskId = getAnchorFromDragDrop(taskId, newOrderedIds);
       this._store.dispatch(
         moveTaskInTodayList({
@@ -823,8 +838,6 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
       // OVERDUE tasks can only be moved to UNDONE or DONE, not BACKLOG or subtask lists
       return;
     } else if (src === 'OVERDUE' && isTargetRegularList) {
-      const workContextType = this._workContextService
-        .activeWorkContextType as WorkContextType;
       const afterTaskId = getAnchorFromDragDrop(taskId, newOrderedIds);
       this._store.dispatch(
         TaskSharedActions.planTasksForToday({

@@ -22,6 +22,7 @@ import {
 import { SyncWrapperService } from '../../../imex/sync/sync-wrapper.service';
 import { selectTodayTaskIds } from '../../work-context/store/work-context.selectors';
 import { AddTasksForTomorrowService } from '../../add-tasks-for-tomorrow/add-tasks-for-tomorrow.service';
+import { TomorrowPlanningRolloverService } from '../../tomorrow-planning/tomorrow-planning-rollover.service';
 import { getDateRangeForDay } from '../../../util/get-date-range-for-day';
 import {
   selectStartOfNextDayDiffMs,
@@ -49,6 +50,7 @@ export class TaskDueEffects {
   private _globalTrackingIntervalService = inject(GlobalTrackingIntervalService);
   private _syncWrapperService = inject(SyncWrapperService);
   private _addTasksForTomorrowService = inject(AddTasksForTomorrowService);
+  private _tomorrowPlanningRolloverService = inject(TomorrowPlanningRolloverService);
   private _syncTriggerService = inject(SyncTriggerService);
   private _hydrationState = inject(HydrationStateService);
 
@@ -94,7 +96,11 @@ export class TaskDueEffects {
               TaskLog.log('[TaskDueEffects] Triggering addAllDueToday after sync', {
                 isInSyncWindow: this._hydrationState.isInSyncWindow(),
               });
-              return this._addTasksForTomorrowService.addAllDueToday();
+              return this._addTasksForTomorrowService.addAllDueToday().then(async () => {
+                // The same proven date-change path that turns tomorrow's tasks
+                // into Today's also carries their daypart section plan across.
+                await this._tomorrowPlanningRolloverService.rolloverToToday();
+              });
             }),
           ),
         ),

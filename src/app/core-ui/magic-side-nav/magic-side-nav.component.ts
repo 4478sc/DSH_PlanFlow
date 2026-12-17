@@ -39,6 +39,7 @@ import { Subscription } from 'rxjs';
 import { ScheduleExternalDragService } from '../../features/schedule/schedule-week/schedule-external-drag.service';
 import { Log } from '../../core/log';
 import { TODAY_TAG } from '../../features/tag/tag.const';
+import { TomorrowPlanningTaskService } from '../../features/tomorrow-planning/tomorrow-planning-task.service';
 import { DragDropRegistry } from '@angular/cdk/drag-drop';
 import { CdkTrapFocus } from '@angular/cdk/a11y';
 import { WorkContextType } from '../../features/work-context/work-context.model';
@@ -103,6 +104,7 @@ export class MagicSideNavComponent implements OnDestroy, AfterViewInit {
   private readonly _destroyRef = inject(DestroyRef);
   private readonly _sideNavConfigService = inject(MagicNavConfigService);
   private readonly _taskService = inject(TaskService);
+  private readonly _tomorrowPlanningTaskService = inject(TomorrowPlanningTaskService);
   private readonly _layoutService = inject(LayoutService);
   private readonly _dataInitStateService = inject(DataInitStateService);
   private readonly _router = inject(Router);
@@ -746,6 +748,19 @@ export class MagicSideNavComponent implements OnDestroy, AfterViewInit {
 
     const navItemElement = elementUnderTooltips(pointerPos)?.closest('nav-item');
     if (!navItemElement) {
+      return;
+    }
+
+    if (navItemElement.hasAttribute('data-tomorrow-planning')) {
+      // Dropping a task on Tomorrow plans it for the next logical day. This
+      // deliberately does not reuse the Today drop path.
+      Log.debug('Task dropped on Tomorrow', { taskId: draggedTask.id });
+      this._externalDragService.setCancelNextDrop(true);
+      const dragref = this._externalDragService.activeDragRef();
+      dragref?.ended.pipe(take(1)).subscribe(() => {
+        this._tomorrowPlanningTaskService.scheduleForTomorrow(draggedTask);
+      });
+      this._externalDragService.setActiveTask(null);
       return;
     }
 

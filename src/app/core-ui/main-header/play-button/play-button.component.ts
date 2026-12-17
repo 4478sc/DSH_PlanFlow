@@ -20,6 +20,7 @@ import { LongPressDirective } from '../../../ui/longpress/longpress.directive';
 import { MagicNavConfigService } from '../../magic-side-nav/magic-nav-config.service';
 import { T } from '../../../t.const';
 import { TaskService } from '../../../features/tasks/task.service';
+import { TomorrowPlanningViewService } from '../../../features/tomorrow-planning/tomorrow-planning-view.service';
 import { animationFrameScheduler, Subscription } from 'rxjs';
 import { distinctUntilChanged, observeOn } from 'rxjs/operators';
 
@@ -197,6 +198,7 @@ export class PlayButtonComponent implements OnInit, OnDestroy {
 
   readonly T = T;
   readonly taskService = inject(TaskService);
+  readonly tomorrowPlanningView = inject(TomorrowPlanningViewService);
 
   readonly currentTaskId = input<string | null>();
   readonly isMobile = input(false);
@@ -208,7 +210,9 @@ export class PlayButtonComponent implements OnInit, OnDestroy {
   readonly playBtn = viewChild('playBtn', { read: ElementRef<HTMLButtonElement> });
 
   readonly isDisabled = computed(
-    () => !this.currentTaskId() && !this.hasTrackableTasks(),
+    () =>
+      this.tomorrowPlanningView.isActive() ||
+      (!this.currentTaskId() && !this.hasTrackableTasks()),
   );
   readonly tooltipText = computed(() =>
     this.isDisabled() ? T.MH.NO_TASKS_TO_TRACK : T.MH.TOGGLE_TRACK_TIME,
@@ -224,6 +228,7 @@ export class PlayButtonComponent implements OnInit, OnDestroy {
   }
 
   onPlayClick(): void {
+    if (this.tomorrowPlanningView.isActive()) return;
     // The click that ends a long press must not also start or stop tracking.
     if (this._isLongPressClick) {
       this._isLongPressClick = false;

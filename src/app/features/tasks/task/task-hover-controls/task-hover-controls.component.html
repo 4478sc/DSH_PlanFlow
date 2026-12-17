@@ -1,4 +1,9 @@
-@if (isTimeTrackingEnabled() && !task().isDone && !task().subTasks?.length) {
+@if (
+  isTimeTrackingEnabled() &&
+  !isTimerHidden() &&
+  !task().isDone &&
+  !task().subTasks?.length
+) {
   @if (isCurrent() || isTracked()) {
     <button
       (click)="isCurrent() ? parent.pauseTask() : parent.pauseTrackedTask()"
