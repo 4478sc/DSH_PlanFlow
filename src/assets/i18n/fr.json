@@ -2792,6 +2792,8 @@
       "IS_MINIMIZE_TO_TRAY": "Réduire dans le bac (bureau uniquement)",
       "IS_OVERLAY_INDICATOR_ENABLED": "Activer la fenêtre d'indicateur en superposition (Linux/desktop GNOME)",
       "IS_SHOW_TIP_LONGER": "Afficher le conseil de productivité au démarrage de l'application un peu plus longtemps",
+      "IS_TOMORROW_PLANNING_ENABLED": "Planification plus détaillée pour demain",
+      "IS_TOMORROW_PLANNING_ENABLED_HINT": "Ajoute une vue Demain à côté d'Aujourd'hui pour planifier des tâches dans des sections matin, après-midi et soir. Les tâches prévues pour demain passent dans Aujourd'hui le lendemain.",
       "IS_TRAY_SHOW_CURRENT_COUNTDOWN": "Afficher le compte à rebours actuel dans la barre d'état / menu (mac de bureau uniquement)",
       "IS_USE_CUSTOM_WINDOW_TITLE_BAR": "Utiliser une barre de titre personnalisée (Windows/Linux uniquement)",
       "IS_USE_CUSTOM_WINDOW_TITLE_BAR_HINT": "Nécessite un redémarrage pour prendre effet",
@@ -3060,6 +3062,10 @@
     "SHOW_TRACKED_TASK": "Afficher la tâche suivie",
     "TOGGLE_SHOW_BOOKMARKS": "Afficher/masquer les favoris",
     "ADD_SECTION": "Ajouter une section",
+    "CREATE_DAYPART_SECTIONS": "Créer les sections matin / après-midi / soir",
+    "DAYPART_MORNING": "Matin (avant 12:00)",
+    "DAYPART_AFTERNOON": "Après-midi (avant 18:00)",
+    "DAYPART_EVENING": "Soir (avant 24:00)",
     "ARCHIVED_PROJECTS": "Projets archivés"
   },
   "MIGRATE": {

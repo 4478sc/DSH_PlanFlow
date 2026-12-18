@@ -4,7 +4,11 @@ import { firstValueFrom } from 'rxjs';
 import { DateService } from '../../core/date/date.service';
 import { selectUndoneTodayTaskIds } from '../work-context/store/work-context.selectors';
 import { selectAllSections } from '../section/store/section.selectors';
-import { addSection, addTaskToSection } from '../section/store/section.actions';
+import {
+  addSection,
+  addTaskToSection,
+  removeTaskFromSection,
+} from '../section/store/section.actions';
 import { planTomorrowSectionRollover } from './tomorrow-planning-rollover.util';
 
 /**
@@ -12,6 +16,8 @@ import { planTomorrowSectionRollover } from './tomorrow-planning-rollover.util';
  * day arrives. Uses only existing Section actions: a missing Today section is
  * created under its stable ID, and each unfinished task is moved with one
  * addTaskToSection op (source + target in that single synced operation).
+ * Duplicate or already-owned source memberships are consumed separately so a
+ * later run cannot move a task again after the user rearranges Today.
  *
  * Date-scoped sources are chosen by the current logical day, so a plan from an
  * older day never lands in a later Today, and a task rescheduled away is not
@@ -44,6 +50,9 @@ export class TomorrowPlanningRolloverService {
     }
     for (const move of plan.moves) {
       this._store.dispatch(addTaskToSection(move));
+    }
+    for (const removal of plan.sourceRemovals) {
+      this._store.dispatch(removeTaskFromSection(removal));
     }
   }
 }

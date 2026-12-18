@@ -12,6 +12,9 @@ import {
 import { TaskWithSubTasks } from '../tasks/task.model';
 import { isTodayWithOffset } from '../../util/is-today.util';
 import { getTomorrowDateStr } from './tomorrow-planning.util';
+import { selectAllSections } from '../section/store/section.selectors';
+import { selectUndoneTodayTaskIds } from '../work-context/store/work-context.selectors';
+import { planTomorrowSectionRollover } from './tomorrow-planning-rollover.util';
 
 /**
  * Happens to be planned for (logical) tomorrow: on the planner day, due that
@@ -93,5 +96,27 @@ export const selectTomorrowPlanningTasksWithSubTasks = createSelector(
       if (task) result.push(task);
     }
     return result;
+  },
+);
+
+/**
+ * True while today's date-scoped Tomorrow plan still has a target section,
+ * task move, or consumed-source cleanup waiting for Today. Drives a sync-aware
+ * reconciliation effect so a plan that
+ * arrives late over sync (after the initial date-change rollover) is still
+ * carried across, without polling or blind retries.
+ */
+export const selectHasPendingTomorrowSectionRollover = createSelector(
+  selectAllSections,
+  selectUndoneTodayTaskIds,
+  selectTodayStr,
+  (sections, undoneTodayIds, todayStr): boolean => {
+    if (!todayStr) return false;
+    const plan = planTomorrowSectionRollover(sections, undoneTodayIds, todayStr);
+    return (
+      plan.sectionsToAdd.length > 0 ||
+      plan.moves.length > 0 ||
+      plan.sourceRemovals.length > 0
+    );
   },
 );

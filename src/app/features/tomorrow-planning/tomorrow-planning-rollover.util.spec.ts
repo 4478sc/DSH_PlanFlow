@@ -6,9 +6,16 @@ import {
 import { Section, SectionState } from '../section/section.model';
 import { TODAY_TAG } from '../tag/tag.const';
 import { WorkContextType } from '../work-context/work-context.model';
-import { addSection, addTaskToSection } from '../section/store/section.actions';
+import {
+  addSection,
+  addTaskToSection,
+  removeTaskFromSection,
+} from '../section/store/section.actions';
 import { initialSectionState, sectionReducer } from '../section/store/section.reducer';
-import { planTomorrowSectionRollover } from './tomorrow-planning-rollover.util';
+import {
+  type TomorrowSectionRolloverSourceRemoval,
+  planTomorrowSectionRollover,
+} from './tomorrow-planning-rollover.util';
 
 const TODAY = '2026-05-02';
 const makeSection = (
@@ -38,6 +45,17 @@ const makeTomorrowSection = (
     getTomorrowPlanningContextId(day),
   );
 
+const makeSourceRemoval = (
+  sectionId: string,
+  taskId: string,
+): TomorrowSectionRolloverSourceRemoval => ({
+  sectionId,
+  taskId,
+  workContextId: getTomorrowPlanningContextId(TODAY),
+  workContextType: WorkContextType.TAG,
+  workContextAfterTaskId: null,
+});
+
 const applyPlan = (
   sections: Section[],
   plan: ReturnType<typeof planTomorrowSectionRollover>,
@@ -53,11 +71,20 @@ const applyPlan = (
   for (const move of plan.moves) {
     state = sectionReducer(state, addTaskToSection(move));
   }
+  for (const removal of plan.sourceRemovals) {
+    state = sectionReducer(state, removeTaskFromSection(removal));
+  }
   return state.ids.map((id) => state.entities[id]!) as Section[];
 };
 
+const emptyPlan = {
+  sectionsToAdd: [],
+  moves: [],
+  sourceRemovals: [],
+};
+
 describe('planTomorrowSectionRollover', () => {
-  it('creates missing Today presets and moves unfinished tasks into matching slots', () => {
+  it('creates only missing Today targets that have a valid move', () => {
     const sections = [
       makeTomorrowSection(TODAY, 'morning', ['m1', 'm2'], 'Morning'),
       makeTomorrowSection(TODAY, 'afternoon', ['a1'], 'Afternoon'),
@@ -65,10 +92,10 @@ describe('planTomorrowSectionRollover', () => {
     ];
     const plan = planTomorrowSectionRollover(sections, ['m1', 'm2', 'a1'], TODAY);
 
+    // The empty evening source must not resurrect a deleted Today section.
     expect(plan.sectionsToAdd.map((section) => section.id)).toEqual([
       TODAY_DAYPART_SECTION_IDS.morning,
       TODAY_DAYPART_SECTION_IDS.afternoon,
-      TODAY_DAYPART_SECTION_IDS.evening,
     ]);
     expect(plan.moves).toEqual([
       {
@@ -92,10 +119,11 @@ describe('planTomorrowSectionRollover', () => {
     ]);
 
     const result = applyPlan(sections, plan);
-    const today = (id: string): Section => result.find((section) => section.id === id)!;
-    expect(today(TODAY_DAYPART_SECTION_IDS.morning).taskIds).toEqual(['m1', 'm2']);
-    expect(today(TODAY_DAYPART_SECTION_IDS.afternoon).taskIds).toEqual(['a1']);
-    expect(today(TODAY_DAYPART_SECTION_IDS.evening).taskIds).toEqual([]);
+    const today = (id: string): Section | undefined =>
+      result.find((section) => section.id === id);
+    expect(today(TODAY_DAYPART_SECTION_IDS.morning)!.taskIds).toEqual(['m1', 'm2']);
+    expect(today(TODAY_DAYPART_SECTION_IDS.afternoon)!.taskIds).toEqual(['a1']);
+    expect(today(TODAY_DAYPART_SECTION_IDS.evening)).toBeUndefined();
     // Source sections are emptied by the same atomic move.
     expect(result.find((s) => s.id.includes('morning'))!.taskIds).toEqual([]);
   });
@@ -112,10 +140,8 @@ describe('planTomorrowSectionRollover', () => {
       TODAY,
     );
 
-    expect(plan.sectionsToAdd.map((section) => section.id)).toEqual([
-      TODAY_DAYPART_SECTION_IDS.afternoon,
-      TODAY_DAYPART_SECTION_IDS.evening,
-    ]);
+    expect(plan.sectionsToAdd).toEqual([]);
+    expect(plan.sourceRemovals).toEqual([]);
     const result = applyPlan(sections, plan);
     const morning = result.find(
       (section) => section.id === TODAY_DAYPART_SECTION_IDS.morning,
@@ -125,20 +151,32 @@ describe('planTomorrowSectionRollover', () => {
     expect(result.find((s) => s.id === 'custom-today')!.taskIds).toEqual(['keep-me']);
   });
 
+  it('does not create Today sections when no task has a valid move', () => {
+    const sections = [
+      makeTomorrowSection(TODAY, 'morning', [], 'Empty'),
+      makeTomorrowSection(TODAY, 'afternoon', ['completed-task'], 'Completed'),
+      makeTomorrowSection(TODAY, 'evening', ['not-in-today-anymore'], 'Rescheduled'),
+    ];
+    expect(planTomorrowSectionRollover(sections, [], TODAY)).toEqual(emptyPlan);
+  });
+
   it('never migrates a plan scoped to another date', () => {
     const oldDay = '2026-05-01';
     const sections = [makeTomorrowSection(oldDay, 'morning', ['t1'])];
     const plan = planTomorrowSectionRollover(sections, ['t1'], TODAY);
-    expect(plan).toEqual({ sectionsToAdd: [], moves: [] });
+    expect(plan).toEqual(emptyPlan);
   });
 
   it('does not move rescheduled or completed tasks that are no longer in Today', () => {
     const sections = [makeTomorrowSection(TODAY, 'morning', ['kept', 'gone'])];
     const plan = planTomorrowSectionRollover(sections, ['kept'], TODAY);
     expect(plan.moves.map((move) => move.taskId)).toEqual(['kept']);
+    expect(plan.sectionsToAdd.map((section) => section.id)).toEqual([
+      TODAY_DAYPART_SECTION_IDS.morning,
+    ]);
   });
 
-  it('does not duplicate a task already in the matching Today section', () => {
+  it('does not duplicate a task already in the matching Today section and consumes its source', () => {
     const todayMorningId = TODAY_DAYPART_SECTION_IDS.morning;
     const sections = [
       makeSection(todayMorningId, ['t1']),
@@ -153,6 +191,55 @@ describe('planTomorrowSectionRollover', () => {
         afterTaskId: 't1',
       },
     ]);
+    expect(plan.sourceRemovals).toEqual([
+      makeSourceRemoval(getTomorrowPlanningSectionId(TODAY, 'morning'), 't1'),
+    ]);
+    const result = applyPlan(sections, plan);
+    expect(result.find((s) => s.id === todayMorningId)!.taskIds).toEqual(['t1', 't2']);
+    expect(
+      result.find((s) => s.id === getTomorrowPlanningSectionId(TODAY, 'morning'))!
+        .taskIds,
+    ).toEqual([]);
+  });
+
+  it('keeps a task already owned by a different Today section in place and consumes its source', () => {
+    const customTodayId = 'custom-today';
+    const sections = [
+      makeSection(customTodayId, ['t1'], 'User section'),
+      makeTomorrowSection(TODAY, 'morning', ['t1', 't2']),
+    ];
+    const plan = planTomorrowSectionRollover(sections, ['t1', 't2'], TODAY);
+    expect(plan.moves.map((move) => move.taskId)).toEqual(['t2']);
+    expect(plan.sourceRemovals).toEqual([
+      makeSourceRemoval(getTomorrowPlanningSectionId(TODAY, 'morning'), 't1'),
+    ]);
+    const result = applyPlan(sections, plan);
+    expect(result.find((s) => s.id === customTodayId)!.taskIds).toEqual(['t1']);
+    expect(
+      result.find((s) => s.id === TODAY_DAYPART_SECTION_IDS.morning)!.taskIds,
+    ).toEqual(['t2']);
+  });
+
+  it('deduplicates a task listed in multiple source sections and consumes the other source', () => {
+    const sections = [
+      makeTomorrowSection(TODAY, 'morning', ['t1'], 'Morning'),
+      makeTomorrowSection(TODAY, 'afternoon', ['t1'], 'Afternoon'),
+    ];
+    const plan = planTomorrowSectionRollover(sections, ['t1'], TODAY);
+    expect(plan.moves).toEqual([
+      {
+        sourceSectionId: getTomorrowPlanningSectionId(TODAY, 'morning'),
+        sectionId: TODAY_DAYPART_SECTION_IDS.morning,
+        taskId: 't1',
+        afterTaskId: null,
+      },
+    ]);
+    expect(plan.sectionsToAdd.map((section) => section.id)).toEqual([
+      TODAY_DAYPART_SECTION_IDS.morning,
+    ]);
+    expect(plan.sourceRemovals).toEqual([
+      makeSourceRemoval(getTomorrowPlanningSectionId(TODAY, 'afternoon'), 't1'),
+    ]);
   });
 
   it('maps a custom Tomorrow section without relying on its title', () => {
@@ -162,6 +249,20 @@ describe('planTomorrowSectionRollover', () => {
     expect(plan.sectionsToAdd[0].title).toBe('Evening?');
   });
 
+  it('does not merge into a Today section that only shares the same title', () => {
+    const sections = [
+      makeSection('custom-today', ['keep-me'], 'Morning'),
+      makeTomorrowSection(TODAY, 'morning', ['t1'], 'Morning'),
+    ];
+    const plan = planTomorrowSectionRollover(sections, ['keep-me', 't1'], TODAY);
+    expect(plan.sectionsToAdd.map((section) => section.id)).toEqual([
+      TODAY_DAYPART_SECTION_IDS.morning,
+    ]);
+    expect(plan.moves[0].sectionId).toBe(TODAY_DAYPART_SECTION_IDS.morning);
+    const result = applyPlan(sections, plan);
+    expect(result.find((s) => s.id === 'custom-today')!.taskIds).toEqual(['keep-me']);
+  });
+
   it('is idempotent after its actions are applied', () => {
     const sections = [
       makeTomorrowSection(TODAY, 'morning', ['t1']),
@@ -169,7 +270,20 @@ describe('planTomorrowSectionRollover', () => {
     ];
     const firstPlan = planTomorrowSectionRollover(sections, ['t1', 't2'], TODAY);
     const after = applyPlan(sections, firstPlan);
+    expect(after.map((s) => s.taskIds)).toEqual([[], [], ['t1'], ['t2']]);
     const secondPlan = planTomorrowSectionRollover(after, ['t1', 't2'], TODAY);
-    expect(secondPlan).toEqual({ sectionsToAdd: [], moves: [] });
+    expect(secondPlan).toEqual(emptyPlan);
+  });
+
+  it('does not recreate a Today section deleted after its source was consumed', () => {
+    const sections = [makeTomorrowSection(TODAY, 'morning', ['t1'])];
+    const afterMigration = applyPlan(
+      sections,
+      planTomorrowSectionRollover(sections, ['t1'], TODAY),
+    );
+    const afterDelete = afterMigration.filter(
+      (section) => section.id !== TODAY_DAYPART_SECTION_IDS.morning,
+    );
+    expect(planTomorrowSectionRollover(afterDelete, ['t1'], TODAY)).toEqual(emptyPlan);
   });
 });

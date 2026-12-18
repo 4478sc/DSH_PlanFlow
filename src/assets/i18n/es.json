@@ -2787,6 +2787,8 @@
       "IS_MINIMIZE_TO_TRAY": "Minimizar a la bandeja (solo escritorio)",
       "IS_OVERLAY_INDICATOR_ENABLED": "Habilitar ventana de indicador de superposición (escritorio linux/gnome)",
       "IS_SHOW_TIP_LONGER": "Mostrar consejo de productividad al inicio de la aplicación un poco más de tiempo",
+      "IS_TOMORROW_PLANNING_ENABLED": "Planificación más detallada para mañana",
+      "IS_TOMORROW_PLANNING_ENABLED_HINT": "Añade una vista Mañana junto a Hoy para planificar tareas en secciones de mañana, tarde y noche. Las tareas planificadas para mañana pasan a Hoy al día siguiente.",
       "IS_TRAY_SHOW_CURRENT_COUNTDOWN": "Mostrar cuenta regresiva actual en la bandeja / menú de estado (solo mac de escritorio)",
       "IS_USE_CUSTOM_WINDOW_TITLE_BAR": "Usar barra de título personalizada (solo Windows/Linux)",
       "IS_USE_CUSTOM_WINDOW_TITLE_BAR_HINT": "Requiere reinicio para surtir efecto",
@@ -3060,6 +3062,10 @@
     "SHOW_TRACKED_TASK": "Mostrar tarea rastreada",
     "TOGGLE_SHOW_BOOKMARKS": "Mostrar/ocultar marcadores",
     "ADD_SECTION": "Añadir sección",
+    "CREATE_DAYPART_SECTIONS": "Crear secciones mañana / tarde / noche",
+    "DAYPART_MORNING": "Mañana (antes de las 12:00)",
+    "DAYPART_AFTERNOON": "Tarde (antes de las 18:00)",
+    "DAYPART_EVENING": "Noche (antes de las 24:00)",
     "ARCHIVED_PROJECTS": "Proyectos archivados"
   },
   "MIGRATE": {

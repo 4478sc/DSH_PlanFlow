@@ -1,6 +1,16 @@
 import { SchedulingSnapshot } from '../tasks/store/task.selectors';
 import { getTomorrowDateStr } from './tomorrow-planning.util';
-import { selectTomorrowPlanningTaskIds } from './tomorrow-planning.selectors';
+import {
+  selectHasPendingTomorrowSectionRollover,
+  selectTomorrowPlanningTaskIds,
+} from './tomorrow-planning.selectors';
+import {
+  getTomorrowPlanningContextId,
+  getTomorrowPlanningSectionId,
+  TODAY_DAYPART_SECTION_IDS,
+} from '../section/section-daypart.util';
+import { Section } from '../section/section.model';
+import { WorkContextType } from '../work-context/work-context.model';
 import { parseDbDateStr } from '../../util/parse-db-date-str';
 
 const TODAY = '2026-05-01';
@@ -81,5 +91,57 @@ describe('selectTomorrowPlanningTaskIds', () => {
 
   it('returns nothing without a logical today string', () => {
     expect(idsFor(['x'], [snap('x')], '')).toEqual([]);
+  });
+});
+
+describe('selectHasPendingTomorrowSectionRollover', () => {
+  const source: Section = {
+    id: getTomorrowPlanningSectionId(TODAY, 'morning'),
+    contextId: getTomorrowPlanningContextId(TODAY),
+    contextType: WorkContextType.TAG,
+    title: 'Morning',
+    taskIds: ['t1'],
+  };
+
+  it('is true while today has a source section or task to carry over', () => {
+    expect(
+      selectHasPendingTomorrowSectionRollover.projector([source], ['t1'], TODAY),
+    ).toBeTrue();
+    expect(
+      selectHasPendingTomorrowSectionRollover.projector([], ['t1'], TODAY),
+    ).toBeFalse();
+  });
+
+  it('is false for empty source sections or tasks that are no longer in Today', () => {
+    expect(
+      selectHasPendingTomorrowSectionRollover.projector(
+        [{ ...source, taskIds: [] }],
+        ['t1'],
+        TODAY,
+      ),
+    ).toBeFalse();
+    expect(
+      selectHasPendingTomorrowSectionRollover.projector([source], [], TODAY),
+    ).toBeFalse();
+  });
+
+  it('stays pending until a task already owned by Today is consumed from its source', () => {
+    const target: Section = {
+      id: TODAY_DAYPART_SECTION_IDS.morning,
+      contextId: 'TODAY',
+      contextType: WorkContextType.TAG,
+      title: 'My morning',
+      taskIds: ['t1'],
+    };
+    expect(
+      selectHasPendingTomorrowSectionRollover.projector([target, source], ['t1'], TODAY),
+    ).toBeTrue();
+    expect(
+      selectHasPendingTomorrowSectionRollover.projector(
+        [target, { ...source, taskIds: [] }],
+        ['t1'],
+        TODAY,
+      ),
+    ).toBeFalse();
   });
 });
