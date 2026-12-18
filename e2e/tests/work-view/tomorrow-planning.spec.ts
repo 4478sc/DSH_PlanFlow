@@ -138,11 +138,14 @@ const dragTaskIntoSection = async (
 ): Promise<void> => {
   const task = page.locator('task').filter({ hasText: taskTitle }).first();
   const section = sectionByTitle(page, sectionTitle);
-  await cdkDragTo(
-    page,
-    task.locator('done-toggle').first(),
-    section.locator('task-list').first(),
-  );
+  // Target the actual CDK drop list, not only the task-list host. An empty
+  // Tomorrow list must have a real hit area like Today's (50px min-height).
+  const dropList = section.locator('task-list .task-list-inner').first();
+  await expect(dropList).toBeVisible({ timeout: 10000 });
+  await expect
+    .poll(async () => (await dropList.boundingBox())?.height ?? 0, { timeout: 10000 })
+    .toBeGreaterThanOrEqual(40);
+  await cdkDragTo(page, task.locator('done-toggle').first(), dropList);
   await expect(section.locator('task').filter({ hasText: taskTitle })).toBeVisible({
     timeout: 10000,
   });
@@ -190,7 +193,7 @@ test.describe('Tomorrow planning', () => {
     await expect(page.locator('tomorrow-planning')).toBeVisible();
   });
 
-  test('rolls unfinished Tomorrow daypart tasks into matching Today sections across a day change', async ({
+  test('rolls unfinished Tomorrow daypart and custom section tasks into Today across a day change', async ({
     page,
     workViewPage,
     taskPage,
@@ -207,19 +210,23 @@ test.describe('Tomorrow planning', () => {
     await createDaypartSections(page, true);
     // An empty source section must not create its Today counterpart on restart.
     await addCustomSection(page, 'Empty Tomorrow', true);
-    await expect(page.locator('.section-container')).toHaveCount(4);
+    // An empty custom section must receive a real pointer drop and carry over.
+    await addCustomSection(page, 'Custom Tomorrow', true);
+    await expect(page.locator('.section-container')).toHaveCount(5);
 
     const morningTitle = `${testPrefix}-Tomorrow morning`;
     const afternoonTitle = `${testPrefix}-Tomorrow afternoon`;
     const eveningTitle = `${testPrefix}-Tomorrow evening`;
     const completedTitle = `${testPrefix}-Completed tomorrow`;
     const rescheduledTitle = `${testPrefix}-Rescheduled tomorrow`;
+    const customTitle = `${testPrefix}-Custom tomorrow task`;
 
     await workViewPage.addTask(morningTitle);
     await workViewPage.addTask(afternoonTitle);
     await workViewPage.addTask(eveningTitle);
     await workViewPage.addTask(completedTitle);
     await workViewPage.addTask(`${rescheduledTitle} @tomorrow 12:00`, false, null);
+    await workViewPage.addTask(customTitle);
     await expect(taskPage.getTaskByText(rescheduledTitle).first()).toBeVisible({
       timeout: 10000,
     });
@@ -229,6 +236,7 @@ test.describe('Tomorrow planning', () => {
     await dragTaskIntoSection(page, eveningTitle, TODAY_EVENING);
     await dragTaskIntoSection(page, completedTitle, TODAY_MORNING);
     await dragTaskIntoSection(page, rescheduledTitle, TODAY_MORNING);
+    await dragTaskIntoSection(page, customTitle, 'Custom Tomorrow');
 
     // Completed in Tomorrow: it must not be carried over.
     await taskPage.getTaskByText(completedTitle).first().locator('done-toggle').click();
@@ -250,10 +258,12 @@ test.describe('Tomorrow planning', () => {
     await advanceToNextDay(page);
     await goToToday(page, workViewPage);
 
-    // Today had no presets: the rollover creates all three and fills them.
+    // Today had no presets: rollover creates the three presets and the
+    // populated custom target, but not the empty source's counterpart.
     const morning = sectionByTitle(page, TODAY_MORNING);
     const afternoon = sectionByTitle(page, TODAY_AFTERNOON);
     const evening = sectionByTitle(page, TODAY_EVENING);
+    const customTarget = sectionByTitle(page, 'Custom Tomorrow');
     await expect(morning).toBeVisible({ timeout: 60000 });
     await expect(morning.locator('task').filter({ hasText: morningTitle })).toBeVisible({
       timeout: 60000,
@@ -266,7 +276,13 @@ test.describe('Tomorrow planning', () => {
     await expect(evening.locator('task').filter({ hasText: eveningTitle })).toBeVisible({
       timeout: 60000,
     });
-    await expect(page.locator('.section-container')).toHaveCount(3);
+    await expect(customTarget).toBeVisible({ timeout: 60000 });
+    await expect(
+      customTarget.locator('task').filter({ hasText: customTitle }),
+    ).toBeVisible({
+      timeout: 60000,
+    });
+    await expect(page.locator('.section-container')).toHaveCount(4);
     await expect(sectionByTitle(page, 'Empty Tomorrow')).toHaveCount(0);
     await expect(morning.locator('task').filter({ hasText: completedTitle })).toHaveCount(
       0,

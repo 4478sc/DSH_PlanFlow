@@ -4,6 +4,13 @@
   display: block;
   height: 100%;
   overflow: hidden;
+
+  // Empty section/no-section lists otherwise have a 0px-high CDK drop target
+  // and cannot receive a drag. Mirror Today's and Backlog's scoped hit-area
+  // rule, targeting only the actual CDK element inside Tomorrow's lists.
+  .sections-wrapper task-list ::ng-deep > .task-list-inner {
+    min-height: 50px;
+  }
 }
 
 .tomorrow-wrapper {
