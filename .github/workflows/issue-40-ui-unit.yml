@@ -1,0 +1,75 @@
+# Temporary verification workflow for the reviewed 4b57586 tree.
+# It is scoped to this verification branch and only runs three focused unit specs;
+# it has no deploy, release, pull-request, or issue trigger.
+name: Issue 40 UI unit tests
+
+on:
+  push:
+    branches:
+      - ci/issue-40-ui-4b57586
+
+permissions:
+  contents: read
+
+concurrency:
+  group: issue-40-ui-unit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Focused Angular unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run focused Angular unit tests
+        shell: bash
+        env:
+          TZ: Europe/Berlin
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          set -euo pipefail
+          mkdir -p .tmp
+          specs=(
+            src/app/features/tomorrow-planning/tomorrow-planning.component.spec.ts
+            src/app/features/tasks/add-task-bar/add-task-bar.component.spec.ts
+            src/app/features/tasks/task-list/task-list.component.spec.ts
+          )
+          for spec in "${specs[@]}"; do
+            log=".tmp/unit-${spec//\//_}.log"
+            echo "::group::ng test ${spec}"
+            ./node_modules/.bin/ng test --watch=false --browsers=ChromeHeadless --include="${spec}" 2>&1 | tee "${log}"
+            echo "::endgroup::"
+          done
+
+      - name: Verify each focused spec executed tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          logs=(.tmp/unit-*.log)
+          if [ "${#logs[@]}" -ne 3 ]; then
+            echo "Expected 3 focused spec logs, found ${#logs[@]}"
+            exit 1
+          fi
+          for log in "${logs[@]}"; do
+            total="$(grep -Eo 'TOTAL: [0-9]+ SUCCESS' "${log}" | tail -1 | awk '{print $2}' || true)"
+            if [ -z "${total}" ] || [ "${total}" -lt 1 ]; then
+              echo "No successful tests recorded in ${log}"
+              exit 1
+            fi
+            echo "${log}: ${total} tests"
+          done
