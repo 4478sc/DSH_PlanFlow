@@ -2,6 +2,7 @@ import { Component, NO_ERRORS_SCHEMA, input } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { MatDialog } from '@angular/material/dialog';
+import { MatMenuModule } from '@angular/material/menu';
 import { MockStore, provideMockStore } from '@ngrx/store/testing';
 import { TranslateModule, TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { BehaviorSubject } from 'rxjs';
@@ -164,7 +165,13 @@ const setup = async (options: SetupOptions = {}): Promise<SetupResult> => {
 
   TestBed.overrideComponent(TomorrowPlanningComponent, {
     set: {
-      imports: [TaskListStubComponent, TranslatePipe, MsToStringPipe, RoundDurationPipe],
+      imports: [
+        MatMenuModule,
+        TaskListStubComponent,
+        TranslatePipe,
+        MsToStringPipe,
+        RoundDurationPipe,
+      ],
       schemas: [NO_ERRORS_SCHEMA],
       styles: [''],
     },
