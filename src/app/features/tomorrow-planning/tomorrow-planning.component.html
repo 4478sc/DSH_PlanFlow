@@ -3,6 +3,19 @@
   cdkDropListGroup
 >
   <div class="tomorrow-toolbar">
+    @if (plannerDay(); as day) {
+      @let plannedDuration = day.timeEstimate | roundDuration | msToString;
+      @let planned = plannedDuration === '-' ? '0m' : plannedDuration;
+      <div class="tomorrow-load">
+        @if (day.availableHours !== undefined) {
+          @let availableDuration = day.availableHours | roundDuration | msToString;
+          @let available = availableDuration === '-' ? '0m' : availableDuration;
+          {{ T.F.PLANNER.DAY_LOAD | translate: { planned, available } }}
+        } @else {
+          {{ T.F.PLANNER.PLANNED_LOAD | translate: { planned } }}
+        }
+      </div>
+    }
     <button
       (click)="showAddTaskBar()"
       mat-stroked-button
@@ -58,6 +71,11 @@
         [isSortingDisabled]="true"
         [listId]="'PARENT'"
         [listModelId]="'UNDONE'"
+        [noTasksMsg]="
+          isAllPlannedTasksInSections()
+            ? (T.WW.NO_TASKS_IN_MAIN_LIST | translate)
+            : undefined
+        "
       ></task-list>
     </div>
     @for (section of sections(); track section.id) {

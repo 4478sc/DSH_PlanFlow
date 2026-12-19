@@ -1411,4 +1411,20 @@ describe('TaskListComponent', () => {
       expectReorderDispatched();
     });
   });
+
+  it('keeps the empty CDK drop list mounted when showing noTasksMsg', () => {
+    fixture.componentRef.setInput('noTasksMsg', 'All tasks are organized into sections');
+    fixture.detectChanges();
+
+    const noTasks = fixture.nativeElement.querySelector(
+      '.no-tasks',
+    ) as HTMLElement | null;
+    expect(noTasks?.textContent.trim()).toBe('All tasks are organized into sections');
+
+    const dropList = fixture.nativeElement.querySelector(
+      '.task-list-inner.cdk-drop-list',
+    ) as HTMLElement | null;
+    expect(dropList).not.toBeNull();
+    expect(dropList?.contains(noTasks)).toBeFalse();
+  });
 });

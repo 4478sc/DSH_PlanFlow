@@ -22,10 +22,18 @@
 
 .tomorrow-toolbar {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
   gap: var(--s);
   padding-bottom: var(--s);
+}
+
+.tomorrow-load {
+  margin-inline-end: auto;
+  color: var(--text-color-muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-snug);
 }
 
 .no-section,
