@@ -99,6 +99,27 @@ export const GROUPS = [
       'src/app/features/tag/store/tag.effects.spec.ts',
     ],
   },
+  {
+    name: 'task-create-entrypoints',
+    specs: [
+      'src/app/features/tasks/task.service.spec.ts',
+      'src/app/features/tasks/assistant-capture/assistant-capture.service.spec.ts',
+      'src/app/features/project/project.service.spec.ts',
+      'src/app/features/task-repeat-cfg/task-repeat-cfg.service.spec.ts',
+      'src/app/core/example-tasks/example-tasks.service.spec.ts',
+      'src/app/features/android/android-capture-import.service.spec.ts',
+      'src/app/features/tasks/agent-capture/super-sync-capture-source.spec.ts',
+      'src/app/features/tasks/ios-share/ios-share.service.spec.ts',
+    ],
+  },
+  {
+    name: 'add-task-replay',
+    specs: [
+      'src/app/op-log/apply/operation-converter.util.spec.ts',
+      'src/app/root-store/meta/task-shared.reducer.spec.ts',
+      'src/app/root-store/meta/task-shared-meta-reducers/task-shared-crud.reducer.spec.ts',
+    ],
+  },
 ];
 
 const ANSI_RE = /\u001b\[[0-?]*[ -/]*[@-~]/g;
