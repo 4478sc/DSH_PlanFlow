@@ -1,0 +1,42 @@
+# Temporary verification workflow for the reviewed PlanFlow tomorrow-planning tree.
+# It is scoped to one verification branch and only runs focused local Angular specs.
+# No deploy, release, pull-request, issue, schedule, or secret is involved.
+name: PlanFlow Tomorrow focused unit tests
+
+on:
+  push:
+    branches:
+      - ci/planflow-tomorrow-unit-2c6e067
+
+permissions:
+  contents: read
+
+concurrency:
+  group: planflow-tomorrow-unit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Focused Angular unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run focused Angular unit tests
+        env:
+          TZ: Europe/Berlin
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: node .github/scripts/run-focused-unit.mjs

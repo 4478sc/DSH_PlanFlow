@@ -1,0 +1,328 @@
+#!/usr/bin/env node
+/**
+ * Focused Tomorrow-planning unit-test runner for a temporary public CI branch.
+ *
+ * The manifest is intentionally fixed and small. It is updated only together with
+ * the final reviewed candidate, never from pull-request or user-controlled input.
+ */
+import { spawnSync } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const GROUPS = [
+  {
+    name: 'add-tasks-for-tomorrow',
+    specs: [
+      'src/app/features/add-tasks-for-tomorrow/add-tasks-for-tomorrow.service.spec.ts',
+    ],
+  },
+  {
+    name: 'planner-selectors',
+    specs: ['src/app/features/planner/store/planner.selectors.spec.ts'],
+  },
+  {
+    name: 'task-list',
+    specs: ['src/app/features/tasks/task-list/task-list.component.spec.ts'],
+  },
+  {
+    name: 'tomorrow-planning-component',
+    specs: ['src/app/features/tomorrow-planning/tomorrow-planning.component.spec.ts'],
+  },
+  {
+    name: 'tomorrow-planning-util',
+    specs: ['src/app/features/tomorrow-planning/tomorrow-planning.util.spec.ts'],
+  },
+  {
+    name: 'section-shared-reducer',
+    specs: [
+      'src/app/root-store/meta/task-shared-meta-reducers/section-shared.reducer.spec.ts',
+    ],
+  },
+  {
+    name: 'cross-day',
+    specs: [
+      'src/app/features/tasks/store/task-due.effects.spec.ts',
+      'src/app/features/work-context/store/work-context.selectors.spec.ts',
+      'src/app/features/tomorrow-planning/tomorrow-planning.effects.spec.ts',
+      'src/app/features/tomorrow-planning/tomorrow-planning.selectors.spec.ts',
+      'src/app/features/tomorrow-planning/tomorrow-planning-rollover.util.spec.ts',
+    ],
+  },
+  {
+    name: 'sync-replay',
+    specs: [
+      'src/app/root-store/meta/task-shared-meta-reducers/task-shared-scheduling.reducer.spec.ts',
+      'src/app/op-log/sync/section-conflict-commutativity.util.spec.ts',
+      'src/app/root-store/meta/task-shared-meta-reducers/day-change-sync-race.integration.spec.ts',
+    ],
+  },
+];
+
+const ANSI_RE = /\u001b\[[0-?]*[ -/]*[@-~]/g;
+
+const stripAnsi = (value) => String(value ?? '').replace(ANSI_RE, '').replace(/\r\n?/g, '\n');
+
+const sanitize = (value) =>
+  stripAnsi(value)
+    .replace(/\t/g, '  ')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    .replace(/\u001b/g, '')
+    .replace(/\s+$/gm, '')
+    .trim();
+
+const clip = (text, maxLength = 600) => {
+  const value = sanitize(text);
+  return value.length > maxLength ? `${value.slice(0, maxLength)}…[truncated]` : value;
+};
+
+/** Parse the final Karma summary line. */
+export const parseKarmaOutput = (raw) => {
+  const text = stripAnsi(raw);
+  const matches = [
+    ...text.matchAll(/TOTAL:\s*(?:(\d+)\s+FAILED,\s*)?(\d+)\s+SUCCESS/g),
+  ];
+  if (!matches.length) {
+    return { foundTotal: false, passed: 0, failed: 0 };
+  }
+  const match = matches[matches.length - 1];
+  return {
+    foundTotal: true,
+    failed: Number(match[1] ?? 0),
+    passed: Number(match[2]),
+  };
+};
+
+const collectErrorBlock = (lines, start) => {
+  const block = [];
+  for (let i = start; i < lines.length && block.length < 5; i++) {
+    const line = lines[i];
+    if (i > start && /^\s*\d+\)\s+/.test(line)) break;
+    if (!line.trim()) {
+      if (block.length) break;
+      continue;
+    }
+    block.push(line);
+  }
+  return block.join('\n');
+};
+
+/** Extract a bounded, sanitized first error from captured ng test output. */
+export const extractFirstError = (raw) => {
+  const allLines = sanitize(raw).split('\n');
+  // Karma's spec reporter prints the numbered failure blocks after TOTAL.
+  // Search there first so incidental numbered lines from build output cannot win.
+  const totalIndex = allLines.reduce(
+    (last, line, index) => (/^\s*TOTAL:/.test(line) ? index : last),
+    -1,
+  );
+  const lines = totalIndex >= 0 ? allLines.slice(totalIndex + 1) : allLines;
+  const numbered = lines.findIndex((line) => /^\s*\d+\)\s+/.test(line));
+  if (numbered >= 0) {
+    return clip(collectErrorBlock(lines, numbered));
+  }
+  const failed = lines.findIndex((line) => /(?:^|\s)FAILED(?:\s|$)/.test(line));
+  if (failed >= 0) {
+    return clip(collectErrorBlock(lines, failed));
+  }
+  const error = lines.findIndex((line) =>
+    /\b(?:Error|TypeError|ReferenceError|Uncaught|Expected)\b/.test(line),
+  );
+  if (error >= 0) {
+    return clip(collectErrorBlock(lines, error));
+  }
+  const fallbackLines = lines.filter((line) => line.trim());
+  const tail = (fallbackLines.length ? fallbackLines : allLines.filter((line) => line.trim()))
+    .slice(-8)
+    .join('\n');
+  return clip(tail || 'No error output was captured.');
+};
+
+const escapeHtml = (text) =>
+  String(text)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+
+const safeMeta = (value) => sanitize(value).replace(/[\r\n]/g, ' ').replace(/\x60/g, '').slice(0, 160);
+
+/** Build a public job summary without passing through raw runner stdout. */
+export const buildSummary = ({ results, commit, branch }) => {
+  const totalPassed = results.reduce((sum, result) => sum + result.passed, 0);
+  const totalFailed = results.reduce((sum, result) => sum + result.failed, 0);
+  const totalSpecs = results.reduce((sum, result) => sum + result.specCount, 0);
+  const overallPassed = results.length > 0 && results.every((result) => result.ok);
+  const lines = [
+    '## PlanFlow Tomorrow focused unit tests',
+    '',
+    `- Commit: \`${safeMeta(commit)}\``,
+    `- Branch: \`${safeMeta(branch)}\``,
+    `- Overall result: **${overallPassed ? 'PASS' : 'FAIL'}**`,
+    '',
+    '| Group | Specs | Executed | Passed | Failed | Result |',
+    '| --- | ---: | ---: | ---: | ---: | --- |',
+  ];
+
+  for (const result of results) {
+    lines.push(
+      `| ${result.name} | ${result.specCount} | ${result.passed + result.failed} | ${result.passed} | ${result.failed} | ${result.ok ? 'PASS' : 'FAIL'} |`,
+    );
+  }
+  lines.push(
+    `| **Total** | **${totalSpecs}** | **${totalPassed + totalFailed}** | **${totalPassed}** | **${totalFailed}** | **${overallPassed ? 'PASS' : 'FAIL'}** |`,
+  );
+
+  const failures = results.filter((result) => !result.ok);
+  if (failures.length) {
+    lines.push('', '### First error per failing group');
+    for (const failure of failures) {
+      lines.push('', `#### \`${failure.name}\``, '<pre>');
+      lines.push(escapeHtml(failure.firstError || 'No error output was captured.'));
+      lines.push('</pre>');
+    }
+  }
+
+  return `${lines.join('\n')}\n`;
+};
+
+const isDirectRun = () => {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return path.resolve(entry) === fileURLToPath(import.meta.url);
+  } catch {
+    return false;
+  }
+};
+
+const run = () => {
+  const root = process.cwd();
+  const logDir = path.join(root, '.tmp', 'unit-ci');
+  const summaryFile = path.join(logDir, 'summary.md');
+  const ngBin = path.join(
+    root,
+    'node_modules',
+    '.bin',
+    process.platform === 'win32' ? 'ng.cmd' : 'ng',
+  );
+  const results = [];
+  mkdirSync(logDir, { recursive: true });
+
+  if (!existsSync(ngBin)) {
+    for (const group of GROUPS) {
+      results.push({
+        name: group.name,
+        specCount: group.specs.length,
+        passed: 0,
+        failed: 0,
+        ok: false,
+        firstError: `Angular CLI binary not found at ${ngBin}. Run npm ci before this script.`,
+      });
+    }
+  } else {
+    for (const group of GROUPS) {
+      const missing = group.specs.filter((spec) => !existsSync(path.join(root, spec)));
+      if (missing.length) {
+        const result = {
+          name: group.name,
+          specCount: group.specs.length,
+          passed: 0,
+          failed: 0,
+          ok: false,
+          firstError: `Missing spec file(s): ${missing.join(', ')}`,
+        };
+        results.push(result);
+        console.log(`FAIL ${group.name}: missing spec file(s)`);
+        continue;
+      }
+
+      const args = [
+        'test',
+        '--watch=false',
+        '--browsers=ChromeHeadless',
+        ...group.specs.map((spec) => `--include=${spec}`),
+      ];
+      const startedAt = Date.now();
+      const child = spawnSync(ngBin, args, {
+        cwd: root,
+        env: process.env,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        maxBuffer: 64 * 1024 * 1024,
+      });
+      const output = [child.stdout ?? '', child.stderr ?? ''].filter(Boolean).join('\n');
+      writeFileSync(path.join(logDir, `${group.name}.log`), output, 'utf8');
+
+      const parsed = parseKarmaOutput(output);
+      const launchError = child.error
+        ? `Failed to start or complete ng test: ${child.error.message}`
+        : null;
+      const ok =
+        !launchError &&
+        child.status === 0 &&
+        parsed.foundTotal &&
+        parsed.passed >= 1 &&
+        parsed.failed === 0;
+      let firstError = null;
+      if (!ok) {
+        if (launchError) {
+          firstError = launchError;
+        } else if (!parsed.foundTotal) {
+          firstError = `No Karma TOTAL line was found (build/browser failure or no tests executed).\n${extractFirstError(output)}`;
+        } else if (parsed.passed < 1) {
+          firstError = `Karma recorded zero successful tests.\n${extractFirstError(output)}`;
+        } else {
+          firstError = extractFirstError(output);
+        }
+      }
+      const status =
+        child.status === null
+          ? child.signal
+            ? `signal ${child.signal}`
+            : 'no exit code'
+          : `exit ${child.status}`;
+      const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
+      console.log(
+        `${ok ? 'PASS' : 'FAIL'} ${group.name}: ${parsed.passed} passed, ${parsed.failed} failed (${status}, ${seconds}s)`,
+      );
+      results.push({
+        name: group.name,
+        specCount: group.specs.length,
+        passed: parsed.passed,
+        failed: parsed.failed,
+        ok,
+        firstError,
+      });
+    }
+  }
+
+  const summary = buildSummary({
+    results,
+    commit: process.env.GITHUB_SHA || 'local',
+    branch: process.env.GITHUB_REF_NAME || 'local',
+  });
+  writeFileSync(summaryFile, summary, 'utf8');
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary, 'utf8');
+  }
+
+  const passedGroups = results.filter((result) => result.ok).length;
+  const overallPassed = results.length > 0 && passedGroups === results.length;
+  console.log(
+    `Focused unit summary: ${passedGroups}/${results.length} groups passed. Counts and first errors are in the run summary.`,
+  );
+  process.exitCode = overallPassed ? 0 : 1;
+};
+
+if (isDirectRun()) {
+  try {
+    run();
+  } catch (error) {
+    console.error(
+      `Focused unit runner crashed: ${sanitize(error instanceof Error ? error.message : String(error)).replace(/\n/g, ' ')}`,
+    );
+    process.exitCode = 1;
+  }
+}
