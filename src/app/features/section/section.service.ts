@@ -4,7 +4,7 @@ import { nanoid } from 'nanoid';
 import { Observable } from 'rxjs';
 import { map, take } from 'rxjs/operators';
 import { TODAY_TAG } from '../tag/tag.const';
-import { Section } from './section.model';
+import { Section, SectionUnsectionedOrderHint } from './section.model';
 import { isValidSectionContext, sanitizeSectionTitle } from './section.util';
 import {
   DAYPART_SLOTS,
@@ -200,6 +200,7 @@ export class SectionService {
     workContextId: string,
     workContextType: WorkContextType,
     workContextAfterTaskId: string | null,
+    unsectionedOrderHint?: SectionUnsectionedOrderHint,
   ): void {
     this._store.dispatch(
       removeTaskFromSection({
@@ -208,6 +209,7 @@ export class SectionService {
         workContextId,
         workContextType,
         workContextAfterTaskId,
+        ...(unsectionedOrderHint ? { unsectionedOrderHint } : {}),
       }),
     );
   }

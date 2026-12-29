@@ -38,12 +38,16 @@ const idsFor = (
   plannerIds: string[],
   snapshot: SchedulingSnapshot[],
   todayStr = TODAY,
+  sections: Section[] = [],
+  todayTaskIds: string[] = [],
 ): string[] =>
   selectTomorrowPlanningTaskIds.projector(
     { days: { [TOMORROW]: plannerIds }, addPlannedTasksDialogLastShown: undefined },
     snapshot,
     todayStr,
     0,
+    sections,
+    todayTaskIds,
   );
 
 describe('selectTomorrowPlanningTaskIds', () => {
@@ -91,6 +95,39 @@ describe('selectTomorrowPlanningTaskIds', () => {
 
   it('returns nothing without a logical today string', () => {
     expect(idsFor(['x'], [snap('x')], '')).toEqual([]);
+  });
+
+  it('projects a tomorrow section return hint before timed rows', () => {
+    const timer = parseDbDateStr(TOMORROW).getTime() + NINE_HOURS_MS;
+    const ids = idsFor(
+      ['u1', 'u2'],
+      [
+        snap('u1', { dueDay: TOMORROW }),
+        snap('u2', { dueDay: TOMORROW }),
+        snap('x', { dueDay: TOMORROW }),
+        snap('timed', { dueWithTime: timer }),
+      ],
+      TODAY,
+      [
+        {
+          id: 'sec-1',
+          contextId: getTomorrowPlanningContextId(TOMORROW),
+          contextType: WorkContextType.TAG,
+          title: 'Section',
+          taskIds: [],
+          unsectionedOrderHints: {
+            x: {
+              afterTaskId: 'u1',
+              visibleTaskIds: ['u1', 'x', 'u2'],
+              baseDayIds: ['u1', 'u2'],
+              createdAt: 1,
+            },
+          },
+        },
+      ],
+    );
+
+    expect(ids).toEqual(['u1', 'x', 'u2', 'timed']);
   });
 });
 

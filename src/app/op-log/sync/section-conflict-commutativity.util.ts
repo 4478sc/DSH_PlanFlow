@@ -7,7 +7,12 @@ import {
 } from '../core/operation.types';
 import { WorkContextType } from '../../features/work-context/work-context.model';
 import { getOpEntityIds } from '../util/get-op-entity-ids.util';
-import { Section, SectionState } from '../../features/section/section.model';
+import {
+  Section,
+  SectionState,
+  SectionUnsectionedOrderHint,
+} from '../../features/section/section.model';
+import { isSectionUnsectionedOrderHint } from '../../features/section/section-unsectioned-order.util';
 import { Project, ProjectState } from '../../features/project/project.model';
 import { Tag, TagState } from '../../features/tag/tag.model';
 
@@ -28,6 +33,7 @@ interface SectionRemoval {
   workContextId: string;
   workContextType: WorkContextType;
   workContextAfterTaskId: string | null;
+  unsectionedOrderHint?: SectionUnsectionedOrderHint;
 }
 
 interface SectionOrder {
@@ -151,6 +157,7 @@ const getSectionRemoval = (operation: Operation): SectionRemoval | undefined => 
   const workContextId = payload?.['workContextId'];
   const workContextType = payload?.['workContextType'];
   const workContextAfterTaskId = payload?.['workContextAfterTaskId'];
+  const unsectionedOrderHint = payload?.['unsectionedOrderHint'];
   if (
     typeof sectionId !== 'string' ||
     typeof taskId !== 'string' ||
@@ -158,6 +165,8 @@ const getSectionRemoval = (operation: Operation): SectionRemoval | undefined => 
     (workContextType !== WorkContextType.PROJECT &&
       workContextType !== WorkContextType.TAG) ||
     !isStringOrNull(workContextAfterTaskId) ||
+    (unsectionedOrderHint !== undefined &&
+      !isSectionUnsectionedOrderHint(unsectionedOrderHint)) ||
     operation.entityId !== sectionId ||
     !hasExactEntityIds(operation, [sectionId])
   ) {
@@ -169,6 +178,7 @@ const getSectionRemoval = (operation: Operation): SectionRemoval | undefined => 
     workContextId,
     workContextType,
     workContextAfterTaskId,
+    ...(unsectionedOrderHint !== undefined ? { unsectionedOrderHint } : {}),
   };
 };
 
@@ -232,7 +242,9 @@ const getSectionListWrite = (operation: Operation): SectionListWrite | undefined
   const workContext = `${removal.workContextType}:${removal.workContextId}`;
   return {
     taskId: removal.taskId,
-    anchor: removal.workContextAfterTaskId,
+    anchor: removal.unsectionedOrderHint
+      ? removal.unsectionedOrderHint.afterTaskId
+      : removal.workContextAfterTaskId,
     anchorList: workContext,
     lists: [sectionList(removal.sectionId), workContext],
   };
@@ -433,8 +445,12 @@ const createRemovalReplay = (
   operation: Operation,
   removal: SectionRemoval,
   afterTaskId: string | null,
-): Operation =>
-  withEntityFootprint(
+): Operation => {
+  const rawHint = getActionPayload(operation)?.['unsectionedOrderHint'];
+  const unsectionedOrderHint = isSectionUnsectionedOrderHint(rawHint)
+    ? rawHint
+    : undefined;
+  return withEntityFootprint(
     withActionPayload(
       {
         ...operation,
@@ -447,10 +463,12 @@ const createRemovalReplay = (
         workContextId: removal.workContextId,
         workContextType: removal.workContextType,
         workContextAfterTaskId: afterTaskId,
+        ...(unsectionedOrderHint ? { unsectionedOrderHint } : {}),
       },
     ),
     [removal.sectionId],
   );
+};
 
 /**
  * Projects a causally accepted SECTION intent onto the current, stable NgRx
@@ -615,6 +633,27 @@ export const projectSectionReplayAgainstState = (
       removal.workContextId,
     );
     const sourceContainsTask = sourceSection?.taskIds.includes(removal.taskId) === true;
+    if (!contextEntity && removal.unsectionedOrderHint && sourceSection) {
+      // The hint is stored on the source SECTION; this new-payload removal has
+      // no work-context order to compensate. Old payloads still fail closed.
+      return {
+        kind: 'replay',
+        operation: createRemovalReplay(
+          operation,
+          removal,
+          removal.workContextAfterTaskId,
+        ),
+        order: {
+          scope: getReplayScope(
+            'section-tasks',
+            removal.workContextType,
+            removal.workContextId,
+            removal.sectionId,
+          ),
+          position: Math.max(0, sourceSection.taskIds.indexOf(removal.taskId)),
+        },
+      };
+    }
     if (!contextEntity) {
       return sourceContainsTask
         ? {

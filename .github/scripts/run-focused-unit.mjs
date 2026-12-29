@@ -22,6 +22,18 @@ export const GROUPS = [
     specs: ['src/app/features/planner/store/planner.selectors.spec.ts'],
   },
   {
+    name: 'planner-reducer',
+    specs: [
+      'src/app/features/planner/store/planner.reducer.spec.ts',
+      'src/app/features/planner/store/planner.reducer.transferTask.spec.ts',
+      'src/app/features/planner/store/planner.bug-10894.spec.ts',
+      'src/app/features/planner/store/planner.bug-11212.spec.ts',
+      'src/app/features/planner/store/planner.bug-8220.spec.ts',
+      'src/app/features/planner/store/planner.bug-8232.spec.ts',
+      'src/app/features/planner/planner.component.spec.ts',
+    ],
+  },
+  {
     name: 'task-list',
     specs: ['src/app/features/tasks/task-list/task-list.component.spec.ts'],
   },
@@ -40,6 +52,13 @@ export const GROUPS = [
     ],
   },
   {
+    name: 'section-reducer-hints',
+    specs: [
+      'src/app/features/section/store/section.reducer.spec.ts',
+      'src/app/features/section/section-unsectioned-order.util.spec.ts',
+    ],
+  },
+  {
     name: 'cross-day',
     specs: [
       'src/app/features/tasks/store/task-due.effects.spec.ts',
@@ -47,6 +66,7 @@ export const GROUPS = [
       'src/app/features/tomorrow-planning/tomorrow-planning.effects.spec.ts',
       'src/app/features/tomorrow-planning/tomorrow-planning.selectors.spec.ts',
       'src/app/features/tomorrow-planning/tomorrow-planning-rollover.util.spec.ts',
+      'src/app/features/tag/store/tag.reducer.spec.ts',
     ],
   },
   {
@@ -54,6 +74,7 @@ export const GROUPS = [
     specs: [
       'src/app/root-store/meta/task-shared-meta-reducers/task-shared-scheduling.reducer.spec.ts',
       'src/app/op-log/sync/section-conflict-commutativity.util.spec.ts',
+      'src/app/op-log/sync/reorder-conflict.util.spec.ts',
       'src/app/root-store/meta/task-shared-meta-reducers/day-change-sync-race.integration.spec.ts',
     ],
   },

@@ -1,4 +1,4 @@
-import { createFeature, createReducer, on } from '@ngrx/store';
+import { createReducer, on } from '@ngrx/store';
 import { PlannerActions } from './planner.actions';
 import { moveItemInArray } from '../../../util/move-item-in-array';
 import { loadAllData } from '../../../root-store/meta/load-all-data.action';
@@ -12,6 +12,12 @@ export interface PlannerState {
     [dayDate: string]: string[];
   };
   addPlannedTasksDialogLastShown: string | undefined;
+  /**
+   * Generation of the last ordinary no-section reorder. Section return hints
+   * store the generation they were created under; a later user reorder sets a
+   * new one even if the resulting order happens to equal the old base.
+   */
+  unsectionedOrderToken?: string;
 }
 
 export const plannerInitialState: PlannerState = {
@@ -20,6 +26,9 @@ export const plannerInitialState: PlannerState = {
   // addPlannedTasksDialogLastShown: undefined,
 };
 
+// NOTE: PlannerState has optional persisted fields, so the feature is
+// registered with StoreModule.forFeature(key, reducer) instead of
+// createFeature, which rejects optional state properties.
 export const plannerReducer = createReducer(
   plannerInitialState,
 
@@ -70,29 +79,42 @@ export const plannerReducer = createReducer(
       ...state.days,
       [action.day]: action.taskIds,
     },
+    ...(action.unsectionedOrderToken
+      ? { unsectionedOrderToken: action.unsectionedOrderToken }
+      : {}),
   })),
 
   on(
     PlannerActions.cleanupOldAndUndefinedPlannerTasks,
-    (state, { today, allTaskIds }) => {
+    (state, { today, allTaskIds, todayOrderedTaskIds }) => {
       const daysCopy = { ...state.days };
-      const todayDate = new Date(today);
+      const todayTime = new Date(today).getTime();
       // Use Set for O(1) lookup instead of O(n) .includes() in filter
       const allTaskIdSet = new Set(allTaskIds);
+      const todayOrderedSet = todayOrderedTaskIds
+        ? new Set(todayOrderedTaskIds)
+        : undefined;
       let wasChanged = false;
       Object.keys(daysCopy).forEach((day) => {
-        // NOTE: also deletes today
-        if (new Date(day) <= todayDate) {
+        const dayTime = new Date(day).getTime();
+        const dayVal = daysCopy[day];
+        const definedDayVal = dayVal.filter((id) => allTaskIdSet.has(id));
+        // Keep today's day only while it still carries explicit order that the
+        // Today tag has not saved yet. Without the optional payload we keep the
+        // historical delete-today behavior.
+        const hasUnsavedTodayOrder =
+          !!todayOrderedSet &&
+          dayTime === todayTime &&
+          definedDayVal.some((id) => !todayOrderedSet.has(id));
+        if (dayTime <= todayTime && !hasUnsavedTodayOrder) {
           delete daysCopy[day];
           wasChanged = true;
+          return;
         }
-        // remove all deleted tasks if day was not deleted
-        if (!!daysCopy[day]) {
-          const newDayVal = daysCopy[day].filter((id) => allTaskIdSet.has(id));
-          if (newDayVal.length !== daysCopy[day].length) {
-            daysCopy[day] = newDayVal;
-            wasChanged = true;
-          }
+        // remove all deleted tasks if day was kept
+        if (definedDayVal.length !== dayVal.length) {
+          daysCopy[day] = definedDayVal;
+          wasChanged = true;
         }
       });
       if (!wasChanged) {
@@ -164,8 +186,3 @@ export const plannerReducer = createReducer(
     addPlannedTasksDialogLastShown: today,
   })),
 );
-
-export const plannerFeature = createFeature({
-  name: plannerFeatureKey,
-  reducer: plannerReducer,
-});

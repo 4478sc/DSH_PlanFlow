@@ -9,7 +9,12 @@ import { OpType } from '../../../op-log/core/operation.types';
 export const PlannerActions = createActionGroup({
   source: 'Planner',
   events: {
-    'Upsert Planner Day': (plannerProps: { day: string; taskIds: string[] }) => ({
+    'Upsert Planner Day': (plannerProps: {
+      day: string;
+      taskIds: string[];
+      /** New ordinary-order generation; invalidates section return hints. */
+      unsectionedOrderToken?: string;
+    }) => ({
       ...plannerProps,
       meta: {
         isPersistent: true,
@@ -23,6 +28,12 @@ export const PlannerActions = createActionGroup({
     'Cleanup Old And Undefined Planner Tasks': (plannerProps: {
       today: string;
       allTaskIds: string[];
+      /**
+       * Raw TODAY_TAG.taskIds. When provided, today's planner day is retained
+       * while it still holds tasks without a saved Today position, so the
+       * due-date handoff can still read the explicit order.
+       */
+      todayOrderedTaskIds?: string[];
     }) => ({
       ...plannerProps,
     }),

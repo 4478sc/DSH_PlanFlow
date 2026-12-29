@@ -225,8 +225,12 @@ export class TaskDueEffects {
                   );
 
                   const todayTaskIdSet = new Set(todayTaskIds);
+                  const todayTagTaskIdSet = new Set(todayTagTaskIds);
                   const missingDueTaskIds = allTasksDueToday
-                    .filter((task) => !todayTaskIdSet.has(task.id))
+                    // Stored Today order is what counts as already placed.
+                    // selectTodayTaskIds is virtual and already contains every
+                    // due-today task, so using it here would skip the write.
+                    .filter((task) => !todayTagTaskIdSet.has(task.id))
                     // Exclude subtasks whose parent is already in TODAY
                     // (preventParentAndSubTaskInTodayList$ will remove them anyway,
                     // causing an infinite add/remove loop and phantom sync changes)

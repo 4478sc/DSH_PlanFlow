@@ -130,12 +130,30 @@ export const sectionReducer = createReducer(
     },
   ),
 
-  on(SectionActions.removeTaskFromSection, (state, { sectionId, taskId }) => {
-    const section = state.entities[sectionId];
-    if (!section) return state;
-    const removal = removeTaskIdFromSection(section, taskId);
-    return removal ? adapter.updateOne(removal, state) : state;
-  }),
+  on(
+    SectionActions.removeTaskFromSection,
+    (state, { sectionId, taskId, unsectionedOrderHint }) => {
+      const section = state.entities[sectionId];
+      if (!section) return state;
+
+      // Old operations carry no hint and keep exactly the old membership-only
+      // behavior. Only the new payload writes the optional return position.
+      if (!unsectionedOrderHint) {
+        const removal = removeTaskIdFromSection(section, taskId);
+        return removal ? adapter.updateOne(removal, state) : state;
+      }
+
+      const changes: Partial<Section> = {};
+      if (section.taskIds.includes(taskId)) {
+        changes.taskIds = section.taskIds.filter((id) => id !== taskId);
+      }
+      changes.unsectionedOrderHints = {
+        ...(section.unsectionedOrderHints ?? {}),
+        [taskId]: unsectionedOrderHint,
+      };
+      return adapter.updateOne({ id: sectionId, changes }, state);
+    },
+  ),
 
   on(loadAllData, (_state, { appDataComplete }) =>
     // SYNC_IMPORT / BACKUP_IMPORT semantics: full state replacement.

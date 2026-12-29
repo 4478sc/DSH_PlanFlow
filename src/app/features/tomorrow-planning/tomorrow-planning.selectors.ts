@@ -12,7 +12,12 @@ import {
 import { TaskWithSubTasks } from '../tasks/task.model';
 import { isTodayWithOffset } from '../../util/is-today.util';
 import { getTomorrowDateStr } from './tomorrow-planning.util';
-import { selectAllSections } from '../section/store/section.selectors';
+import {
+  selectAllSections,
+  selectAllSectionsOrEmpty,
+} from '../section/store/section.selectors';
+import { projectPlannerDayOrder } from '../section/section-unsectioned-order.util';
+import { selectTodayTagTaskIds } from '../tag/store/tag.reducer';
 import { selectUndoneTodayTaskIds } from '../work-context/store/work-context.selectors';
 import { planTomorrowSectionRollover } from './tomorrow-planning-rollover.util';
 
@@ -26,12 +31,31 @@ export const selectTomorrowPlanningTaskIds = createSelector(
   selectTaskSchedulingSnapshot,
   selectTodayStr,
   selectStartOfNextDayDiffMs,
-  (plannerState, snapshot, todayStr, startOfNextDayDiffMs): string[] => {
+  selectAllSectionsOrEmpty,
+  selectTodayTagTaskIds,
+  (
+    plannerState,
+    snapshot,
+    todayStr,
+    startOfNextDayDiffMs,
+    sections,
+    todayOrderedTaskIds,
+  ): string[] => {
     if (!todayStr || !plannerState) return [];
     const tomorrowStr = getTomorrowDateStr(todayStr);
     if (!tomorrowStr) return [];
 
-    const plannerIds = plannerState.days?.[tomorrowStr] ?? [];
+    const byId = new Map(snapshot.map((task) => [task.id, task]));
+    // Section return hints fold into the same explicit day order Planner and
+    // the cross-day handoff read. Timed rows stay in their own start-time list.
+    const plannerIds = projectPlannerDayOrder({
+      day: tomorrowStr,
+      rawDayIds: plannerState.days?.[tomorrowStr] ?? [],
+      sections,
+      getTask: (id) => byId.get(id),
+      todayTaskIds: todayOrderedTaskIds,
+      orderToken: plannerState.unsectionedOrderToken,
+    });
     const plannerIdSet = new Set(plannerIds);
     const memberIds = new Set<string>();
     for (const task of snapshot) {
@@ -48,8 +72,6 @@ export const selectTomorrowPlanningTaskIds = createSelector(
         memberIds.add(task.id);
       }
     }
-
-    const byId = new Map(snapshot.map((task) => [task.id, task]));
     const topLevelIds = new Set<string>();
     for (const id of memberIds) {
       const task = byId.get(id);

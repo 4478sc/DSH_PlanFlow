@@ -19,6 +19,8 @@ import { WorkContextType } from '../../work-context/work-context.model';
 import { TaskSharedActions } from '../../../root-store/meta/task-shared.actions';
 import { Task, TaskWithSubTasks } from '../task.model';
 import { Section } from '../../section/section.model';
+import { PlannerActions } from '../../planner/store/planner.actions';
+import { TomorrowPlanningViewService } from '../../tomorrow-planning/tomorrow-planning-view.service';
 
 describe('TaskListComponent', () => {
   let component: TaskListComponent;
@@ -941,6 +943,403 @@ describe('TaskListComponent', () => {
       expect(sectionServiceMock.addTaskToSection).not.toHaveBeenCalled();
     });
 
+    describe('Tomorrow planning', () => {
+      const TOMORROW = '2026-12-21';
+      let tomorrowView: TomorrowPlanningViewService;
+
+      beforeEach(() => {
+        tomorrowView = TestBed.inject(TomorrowPlanningViewService);
+        tomorrowView.activate(TOMORROW);
+      });
+
+      afterEach(() => {
+        tomorrowView.deactivate();
+      });
+
+      const dispatchedActions = (): Array<{ type: string; [key: string]: unknown }> =>
+        (store.dispatch as jasmine.Spy).calls.allArgs().map((args) => args[0]);
+
+      it('persists a no-section reorder in the planner day, not in a tag list', () => {
+        store.setState({
+          planner: {
+            days: { [TOMORROW]: ['a', 'section-task', 'b', 'c'] },
+            addPlannedTasksDialogLastShown: undefined,
+          },
+          tasks: {
+            ids: ['a', 'section-task', 'b', 'c'],
+            entities: {
+              a: { id: 'a', dueDay: TOMORROW },
+              ['section-task']: { id: 'section-task', dueDay: TOMORROW },
+              b: { id: 'b', dueDay: TOMORROW },
+              c: { id: 'c', dueDay: TOMORROW },
+            },
+          },
+          section: {
+            ids: ['sec-1'],
+            entities: {
+              ['sec-1']: {
+                id: 'sec-1',
+                contextId: `tomorrow-planning:${TOMORROW}`,
+                contextType: WorkContextType.TAG,
+                title: 'Section',
+                taskIds: ['section-task'],
+              },
+            },
+          },
+        } as never);
+
+        // Visible no-section order: [a, b, c]. Drag c to the top.
+        callMove('c', 'UNDONE', 'UNDONE', 'PARENT', 'PARENT', ['c', 'a', 'b']);
+
+        const action = (store.dispatch as jasmine.Spy).calls.mostRecent().args[0] as {
+          type: string;
+          targetDay: string;
+          fromIndex: number;
+          toIndex: number;
+        };
+        expect(action.type).toBe(PlannerActions.moveInList.type);
+        expect(action.targetDay).toBe(TOMORROW);
+        // Day-list indexes, not indexes into the visible no-section rows.
+        expect(action.fromIndex).toBe(3);
+        expect(action.toIndex).toBe(0);
+        expect(
+          dispatchedActions().some((a) => a.type === moveTaskInTodayList.type),
+        ).toBeFalse();
+      });
+
+      it('includes a visible legacy/day-only task in the persisted day order', () => {
+        store.setState({
+          planner: {
+            days: { [TOMORROW]: ['a', 'section-task', 'b'] },
+            addPlannedTasksDialogLastShown: undefined,
+          },
+          tasks: {
+            ids: ['a', 'section-task', 'b', 'c'],
+            entities: {
+              a: { id: 'a', dueDay: TOMORROW },
+              ['section-task']: { id: 'section-task', dueDay: TOMORROW },
+              b: { id: 'b', dueDay: TOMORROW },
+              c: { id: 'c', dueDay: TOMORROW },
+            },
+          },
+          section: {
+            ids: ['sec-1'],
+            entities: {
+              ['sec-1']: {
+                id: 'sec-1',
+                contextId: `tomorrow-planning:${TOMORROW}`,
+                contextType: WorkContextType.TAG,
+                title: 'Section',
+                taskIds: ['section-task'],
+              },
+            },
+          },
+        } as never);
+
+        // c is visible but not yet in planner.days; drag it to the top.
+        callMove('c', 'UNDONE', 'UNDONE', 'PARENT', 'PARENT', ['c', 'a', 'b']);
+
+        const action = (store.dispatch as jasmine.Spy).calls.mostRecent().args[0] as {
+          taskIds: string[];
+        };
+        expect(action.taskIds).toEqual(['c', 'a', 'section-task', 'b']);
+      });
+
+      it('saves [p, x] when the day is missing and p is a dueDay-only anchor', () => {
+        store.setState({
+          planner: {
+            days: {},
+            addPlannedTasksDialogLastShown: undefined,
+          },
+          tasks: {
+            ids: ['p', 'x'],
+            entities: {
+              p: { id: 'p', dueDay: TOMORROW },
+              x: { id: 'x', dueDay: TOMORROW },
+            },
+          },
+        } as never);
+
+        callMove('x', 'UNDONE', 'UNDONE', 'PARENT', 'PARENT', ['p', 'x']);
+
+        const action = (store.dispatch as jasmine.Spy).calls.mostRecent().args[0] as {
+          type: string;
+          taskIds: string[];
+        };
+        expect(action.type).toBe(PlannerActions.upsertPlannerDay.type);
+        expect(action.taskIds).toEqual(['p', 'x']);
+      });
+
+      it('does not persist a dragged dueWithTime task in planner.days', () => {
+        store.setState({
+          planner: {
+            days: { [TOMORROW]: ['a'] },
+            addPlannedTasksDialogLastShown: undefined,
+          },
+          tasks: {
+            ids: ['a', 'timed'],
+            entities: {
+              a: { id: 'a', dueDay: TOMORROW },
+              timed: { id: 'timed', dueWithTime: 123 },
+            },
+          },
+        } as never);
+
+        callMove('timed', 'UNDONE', 'UNDONE', 'PARENT', 'PARENT', ['timed', 'a']);
+
+        // No planner or task write: the timed row keeps its dueWithTime.
+        expect(dispatchedActions()).toEqual([]);
+      });
+
+      it('sorts ordinary rows beside timed rows without adding the timed rows to the day', () => {
+        store.setState({
+          planner: {
+            days: { [TOMORROW]: ['a', 'b'] },
+            addPlannedTasksDialogLastShown: undefined,
+          },
+          tasks: {
+            ids: ['a', 'b', 'timed'],
+            entities: {
+              a: { id: 'a', dueDay: TOMORROW },
+              b: { id: 'b', dueDay: TOMORROW },
+              timed: { id: 'timed', dueWithTime: 123 },
+            },
+          },
+        } as never);
+
+        // Visible rows are normal tasks first, then the timed task.
+        callMove('b', 'UNDONE', 'UNDONE', 'PARENT', 'PARENT', ['b', 'a', 'timed']);
+
+        const action = (store.dispatch as jasmine.Spy).calls.mostRecent().args[0] as {
+          type: string;
+          fromIndex: number;
+          toIndex: number;
+        };
+        expect(action.type).toBe(PlannerActions.moveInList.type);
+        expect(action.fromIndex).toBe(1);
+        expect(action.toIndex).toBe(0);
+      });
+
+      it('drops legacy timed rows from the day when falling back to an upsert', () => {
+        store.setState({
+          planner: {
+            days: { [TOMORROW]: ['a', 'timed'] },
+            addPlannedTasksDialogLastShown: undefined,
+          },
+          tasks: {
+            ids: ['a', 'b', 'timed'],
+            entities: {
+              a: { id: 'a', dueDay: TOMORROW },
+              b: { id: 'b', dueDay: TOMORROW },
+              timed: { id: 'timed', dueWithTime: 123 },
+            },
+          },
+        } as never);
+
+        callMove('b', 'UNDONE', 'UNDONE', 'PARENT', 'PARENT', ['b', 'a', 'timed']);
+
+        const action = (store.dispatch as jasmine.Spy).calls.mostRecent().args[0] as {
+          type: string;
+          taskIds: string[];
+        };
+        expect(action.type).toBe(PlannerActions.upsertPlannerDay.type);
+        expect(action.taskIds).toEqual(['b', 'a']);
+      });
+
+      it('keeps timed rows out of a fallback upsert', () => {
+        store.setState({
+          planner: {
+            days: { [TOMORROW]: ['a'] },
+            addPlannedTasksDialogLastShown: undefined,
+          },
+          tasks: {
+            ids: ['a', 'b', 'timed'],
+            entities: {
+              a: { id: 'a', dueDay: TOMORROW },
+              b: { id: 'b', dueDay: TOMORROW },
+              timed: { id: 'timed', dueWithTime: 123 },
+            },
+          },
+        } as never);
+
+        callMove('b', 'UNDONE', 'UNDONE', 'PARENT', 'PARENT', ['b', 'a', 'timed']);
+
+        const action = (store.dispatch as jasmine.Spy).calls.mostRecent().args[0] as {
+          type: string;
+          taskIds: string[];
+        };
+        expect(action.type).toBe(PlannerActions.upsertPlannerDay.type);
+        expect(action.taskIds).toEqual(['b', 'a']);
+      });
+
+      it('bakes the hint-projected seen order into one planner day on the next reorder', () => {
+        store.setState({
+          planner: {
+            days: { [TOMORROW]: ['u1', 'sec-task', 'u2', 'u3'] },
+            addPlannedTasksDialogLastShown: undefined,
+          },
+          tasks: {
+            ids: ['u1', 'u2', 'u3', 'x', 'sec-task'],
+            entities: {
+              u1: { id: 'u1', dueDay: TOMORROW },
+              u2: { id: 'u2', dueDay: TOMORROW },
+              u3: { id: 'u3', dueDay: TOMORROW },
+              x: { id: 'x', dueDay: TOMORROW },
+              ['sec-task']: { id: 'sec-task', dueDay: TOMORROW },
+            },
+          },
+          section: {
+            ids: ['sec-1'],
+            entities: {
+              ['sec-1']: {
+                id: 'sec-1',
+                contextId: `tomorrow-planning:${TOMORROW}`,
+                contextType: WorkContextType.TAG,
+                title: 'Section',
+                taskIds: ['sec-task'],
+                unsectionedOrderHints: {
+                  x: {
+                    afterTaskId: 'u2',
+                    visibleTaskIds: ['u1', 'u2', 'x', 'u3'],
+                    baseDayIds: ['u1', 'sec-task', 'u2', 'u3'],
+                    createdAt: 1,
+                  },
+                },
+              },
+            },
+          },
+        } as never);
+
+        callMove('x', 'UNDONE', 'UNDONE', 'PARENT', 'PARENT', ['x', 'u1', 'u2', 'u3']);
+
+        const action = (store.dispatch as jasmine.Spy).calls.mostRecent().args[0] as {
+          type: string;
+          taskIds: string[];
+        };
+        expect(action.type).toBe(PlannerActions.upsertPlannerDay.type);
+        expect(action.taskIds).toEqual(['x', 'u1', 'sec-task', 'u2', 'u3']);
+      });
+
+      it('writes a fresh order token even when a reorder restores the hint base order', () => {
+        store.setState({
+          planner: {
+            days: { [TOMORROW]: ['u1', 'x', 'u2'] },
+            addPlannedTasksDialogLastShown: undefined,
+          },
+          tasks: {
+            ids: ['u1', 'x', 'u2'],
+            entities: {
+              u1: { id: 'u1', dueDay: TOMORROW },
+              x: { id: 'x', dueDay: TOMORROW },
+              u2: { id: 'u2', dueDay: TOMORROW },
+            },
+          },
+          section: {
+            ids: ['sec-1'],
+            entities: {
+              ['sec-1']: {
+                id: 'sec-1',
+                contextId: `tomorrow-planning:${TOMORROW}`,
+                contextType: WorkContextType.TAG,
+                title: 'Section',
+                taskIds: [],
+                unsectionedOrderHints: {
+                  x: {
+                    afterTaskId: 'u2',
+                    visibleTaskIds: ['u1', 'u2', 'x'],
+                    baseDayIds: ['u1', 'x', 'u2'],
+                    createdAt: 1,
+                  },
+                },
+              },
+            },
+          },
+        } as never);
+
+        // Drag x back to its base position: the raw day is unchanged, but the
+        // user's reorder still has to defeat the old hint generation.
+        callMove('x', 'UNDONE', 'UNDONE', 'PARENT', 'PARENT', ['u1', 'x', 'u2']);
+
+        const action = (store.dispatch as jasmine.Spy).calls.mostRecent().args[0] as {
+          type: string;
+          taskIds: string[];
+          unsectionedOrderToken?: string;
+        };
+        expect(action.type).toBe(PlannerActions.upsertPlannerDay.type);
+        expect(action.taskIds).toEqual(['u1', 'x', 'u2']);
+        expect(typeof action.unsectionedOrderToken).toBe('string');
+      });
+
+      it('passes a source-section return hint for a Tomorrow drag out of a section', () => {
+        store.setState({
+          tasks: {
+            ids: ['before-anchor', 'task1'],
+            entities: {
+              ['before-anchor']: { id: 'before-anchor', dueDay: TOMORROW },
+              task1: { id: 'task1', dueDay: TOMORROW },
+            },
+          },
+          section: {
+            ids: ['section-from'],
+            entities: {
+              ['section-from']: {
+                id: 'section-from',
+                contextId: `tomorrow-planning:${TOMORROW}`,
+                contextType: WorkContextType.TAG,
+                title: 'From',
+                taskIds: ['task1'],
+              },
+            },
+          },
+        } as never);
+
+        callMove('task1', 'section-from', 'UNDONE', 'PARENT', 'PARENT', [
+          'before-anchor',
+          'task1',
+        ]);
+
+        expect(sectionServiceMock.removeTaskFromSection).toHaveBeenCalledWith(
+          'section-from',
+          'task1',
+          `tomorrow-planning:${TOMORROW}`,
+          WorkContextType.TAG,
+          'before-anchor',
+          jasmine.objectContaining({
+            afterTaskId: 'before-anchor',
+            visibleTaskIds: ['before-anchor', 'task1'],
+            baseDayIds: [],
+            createdAt: jasmine.any(Number),
+          }),
+        );
+        expect(
+          dispatchedActions().some(
+            (a) => a.type === PlannerActions.upsertPlannerDay.type,
+          ),
+        ).toBeFalse();
+      });
+
+      it('keeps same-section and cross-section drops on the section-action path', () => {
+        callMove('task1', 'section-a', 'section-a', 'PARENT', 'PARENT', [
+          'other',
+          'task1',
+        ]);
+        expect(sectionServiceMock.addTaskToSection).toHaveBeenCalledWith(
+          'section-a',
+          'task1',
+          'other',
+          'section-a',
+        );
+
+        callMove('task2', 'section-a', 'section-b', 'PARENT', 'PARENT', ['task2']);
+        expect(sectionServiceMock.addTaskToSection).toHaveBeenCalledWith(
+          'section-b',
+          'task2',
+          null,
+          'section-a',
+        );
+      });
+    });
+
     it('does NOT route reserved-list drops (DONE/UNDONE/BACKLOG) as section moves', () => {
       callMove('task1', 'UNDONE', 'DONE', 'PARENT', 'PARENT');
 
@@ -1410,6 +1809,99 @@ describe('TaskListComponent', () => {
       expect(taskService.updateTags).not.toHaveBeenCalled();
       expectReorderDispatched();
     });
+  });
+
+  it('treats a drop point in the lower half of the last row as the list tail', () => {
+    const lastRow = {
+      tagName: 'TASK',
+      getBoundingClientRect: () => ({
+        left: 100,
+        right: 500,
+        top: 244,
+        bottom: 300,
+        height: 56,
+        width: 400,
+      }),
+    };
+    const container = {
+      children: [lastRow],
+      getBoundingClientRect: () => ({
+        left: 100,
+        right: 500,
+        top: 100,
+        bottom: 300,
+        height: 200,
+        width: 400,
+      }),
+    };
+    const isTail = (y: number): boolean =>
+      (
+        component as unknown as {
+          _isDropPointAfterLastRowMidpoint: (ev: {
+            container: { element: { nativeElement: unknown } };
+            dropPoint: { x: number; y: number };
+          }) => boolean;
+        }
+      )._isDropPointAfterLastRowMidpoint({
+        container: { element: { nativeElement: container } },
+        dropPoint: { x: 300, y },
+      });
+
+    expect(isTail(286)).toBeTrue(); // 75% of the last row
+    expect(isTail(297.2)).toBeTrue(); // 95%
+    expect(isTail(298)).toBeTrue(); // 2px above the list bottom
+    expect(isTail(250)).toBeFalse(); // upper half
+    expect(isTail(305)).toBeFalse(); // outside the list
+  });
+
+  it('appends a cross-list drop near the bottom of the last row via live geometry', async () => {
+    const targetTasks = [{ id: 'u1' }, { id: 'u2' }, { id: 'u3' }] as TaskWithSubTasks[];
+    const lastRow = {
+      tagName: 'TASK',
+      getBoundingClientRect: () => ({
+        left: 100,
+        right: 500,
+        top: 244,
+        bottom: 300,
+        height: 56,
+        width: 400,
+      }),
+    };
+    const container = {
+      children: [lastRow],
+      getBoundingClientRect: () => ({
+        left: 100,
+        right: 500,
+        top: 100,
+        bottom: 300,
+        height: 200,
+        width: 400,
+      }),
+    };
+
+    await component.drop({
+      previousContainer: {
+        data: { listId: 'PARENT', listModelId: 'section-from', filteredTasks: [] },
+      },
+      container: {
+        data: { listId: 'PARENT', listModelId: 'UNDONE', filteredTasks: targetTasks },
+        element: { nativeElement: container },
+      },
+      item: { data: { id: 'task1' } },
+      previousIndex: 0,
+      // CDK reported an index before the last row for lower-half pointers.
+      currentIndex: 0,
+      isPointerOverContainer: true,
+      dropPoint: { x: 300, y: 298 },
+    } as unknown as Parameters<TaskListComponent['drop']>[0]);
+
+    expect(sectionServiceMock.removeTaskFromSection).toHaveBeenCalledWith(
+      'section-from',
+      'task1',
+      'test-context',
+      WorkContextType.TAG,
+      'u3',
+    );
   });
 
   it('keeps the empty CDK drop list mounted when showing noTasksMsg', () => {

@@ -1,5 +1,6 @@
 import { Component, NO_ERRORS_SCHEMA, input } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { MatDialog } from '@angular/material/dialog';
 import { MatMenuModule } from '@angular/material/menu';
@@ -275,6 +276,7 @@ describe('TomorrowPlanningComponent', () => {
           days: { [TOMORROW]: ['parent', 'sub'], [DAY_AFTER]: ['next-day'] },
           addPlannedTasksDialogLastShown: undefined,
         },
+        [],
         {
           isWorkStartEndEnabled: true,
           workStart: '09:00',
@@ -340,6 +342,19 @@ describe('TomorrowPlanningComponent', () => {
       expect(sectionService.getSectionsByContextId$).toHaveBeenCalledWith(
         getTomorrowPlanningContextId('2026-12-21'),
       );
+    });
+  });
+
+  describe('no-section ordering', () => {
+    it('leaves the no-section drop list sortable and identifies it as UNDONE', async () => {
+      const { fixture } = await setup({ tasks: [makeTask('a'), makeTask('b')] });
+
+      const noSection = fixture.debugElement
+        .queryAll(By.directive(TaskListStubComponent))
+        .find((el) => el.componentInstance.listModelId() === 'UNDONE');
+
+      expect(noSection).toBeTruthy();
+      expect(noSection!.componentInstance.isSortingDisabled()).toBeFalse();
     });
   });
 

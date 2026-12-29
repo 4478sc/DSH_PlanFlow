@@ -349,7 +349,9 @@ describe('TaskDueEffects', () => {
       const taskDueToday = createTaskWithDueDay('due-today-1', todayStr);
 
       store.overrideSelector(selectTasksDueForDay, [taskDueToday]);
-      store.overrideSelector(selectTodayTaskIds, ['other-task']);
+      // Virtual membership already contains the due task; stored order does not.
+      store.overrideSelector(selectTodayTaskIds, ['due-today-1']);
+      store.overrideSelector(selectTodayTagTaskIds, []);
       store.refreshState();
 
       let emittedAction: Action | undefined;
@@ -374,11 +376,40 @@ describe('TaskDueEffects', () => {
       subscription.unsubscribe();
     }));
 
+    it('should fill dueDay members missing from a partial stored Today order', fakeAsync(() => {
+      const existing = createTaskWithDueDay('due-existing', todayStr);
+      const missing = createTaskWithDueDay('due-missing', todayStr);
+
+      store.overrideSelector(selectTasksDueForDay, [existing, missing]);
+      store.overrideSelector(selectTodayTaskIds, ['due-existing', 'due-missing']);
+      store.overrideSelector(selectTodayTagTaskIds, ['due-existing']);
+      store.refreshState();
+
+      let emittedAction: Action | undefined;
+      const subscription = effects.ensureTasksDueTodayInTodayTag$
+        .pipe(take(1))
+        .subscribe((action) => {
+          emittedAction = action;
+        });
+
+      globalTrackingIntervalService.todayDateStr$.next(todayStr);
+      syncWrapperService.afterCurrentSyncDoneOrSyncDisabled$.next(true);
+      tick(ENSURE_TASKS_DUE_DEBOUNCE_MS);
+
+      expect(emittedAction).toEqual(
+        jasmine.objectContaining({
+          taskIds: ['due-missing'],
+        }),
+      );
+      subscription.unsubscribe();
+    }));
+
     it('should not emit when all tasks due today are already in TODAY tag', fakeAsync(() => {
       const taskDueToday = createTaskWithDueDay('due-today-1', todayStr);
 
       store.overrideSelector(selectTasksDueForDay, [taskDueToday]);
       store.overrideSelector(selectTodayTaskIds, ['due-today-1']);
+      store.overrideSelector(selectTodayTagTaskIds, ['due-today-1']);
       store.refreshState();
 
       let emitted = false;
@@ -403,6 +434,7 @@ describe('TaskDueEffects', () => {
       store.overrideSelector(selectTasksDueForDay, [parentTask, subtask]);
       // Parent is in TODAY, subtask is not
       store.overrideSelector(selectTodayTaskIds, ['parent-1']);
+      store.overrideSelector(selectTodayTagTaskIds, ['parent-1']);
       store.refreshState();
 
       let emitted = false;

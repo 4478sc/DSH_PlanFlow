@@ -13,6 +13,7 @@ import {
   selectTasksWithDueTimeForRange,
 } from '../tasks/store/task.selectors';
 import { selectTodayTaskIds } from '../work-context/store/work-context.selectors';
+import { selectTodayTagTaskIds } from '../tag/store/tag.reducer';
 import { selectTasksForPlannerDay } from '../planner/store/planner.selectors';
 import { getDbDateStr } from '../../util/get-db-date-str';
 import { DateService } from '../../core/date/date.service';
@@ -356,6 +357,7 @@ describe('AddTasksForTomorrowService', () => {
         mockTaskWithDueDayTomorrow,
       ]);
       store.overrideSelector(selectTodayTaskIds, ['task1']); // task1 already in today
+      store.overrideSelector(selectTodayTagTaskIds, ['task1']); // saved Today order
       const dispatchSpy = spyOn(store, 'dispatch');
 
       const result = await service.addAllDueTomorrow();
@@ -463,6 +465,103 @@ describe('AddTasksForTomorrowService', () => {
       expect(actualCall.taskIds.length).toBe(2);
       expect(actualCall.taskIds).toContain('task3');
       expect(actualCall.taskIds).toContain('task4');
+      expect(result).toBe('ADDED');
+    });
+
+    it('keeps planner order ahead of due sorting and leaves existing Today ids untouched', async () => {
+      taskRepeatCfgServiceMock.getAllUnprocessedRepeatableTasks$.and.returnValue(of([]));
+      const plannedB: TaskCopy = {
+        ...mockTaskWithDueDayToday,
+        id: 'planB',
+        dueDay: todayStr,
+      };
+      const plannedA: TaskCopy = {
+        ...mockTaskWithDueDayToday,
+        id: 'planA',
+        dueDay: '2024-01-01',
+      };
+      const existingToday: TaskCopy = {
+        ...mockTaskWithDueDayToday,
+        id: 'existing',
+        dueDay: todayStr,
+      };
+      store.overrideSelector(selectTasksWithDueTimeForRange, []);
+      store.overrideSelector(selectTasksDueForDay, []);
+      // Explicit order is [planB, planA, existing]; due sorting alone would
+      // have put planA ahead of planB and re-added the existing Today id.
+      store.overrideSelector(selectTasksForPlannerDay(getDbDateStr(today)), [
+        plannedB,
+        plannedA,
+        existingToday,
+      ]);
+      store.overrideSelector(selectTodayTaskIds, ['existing']);
+      store.overrideSelector(selectTodayTagTaskIds, ['existing']);
+      const dispatchSpy = spyOn(store, 'dispatch');
+
+      const result = await service.addAllDueToday();
+
+      const action = dispatchSpy.calls.first().args[0] as unknown as {
+        taskIds: string[];
+      };
+      expect(action.taskIds).toEqual(['planB', 'planA']);
+      expect(result).toBe('ADDED');
+    });
+
+    it('writes saved Today order for dueDay members the virtual selector already includes', async () => {
+      taskRepeatCfgServiceMock.getAllUnprocessedRepeatableTasks$.and.returnValue(of([]));
+      const dueB: TaskWithDueDay = {
+        ...mockTaskWithDueDayToday,
+        id: 'dueB',
+        dueDay: todayStr,
+      };
+      const dueA: TaskWithDueDay = {
+        ...mockTaskWithDueDayToday,
+        id: 'dueA',
+        dueDay: todayStr,
+      };
+      store.overrideSelector(selectTasksWithDueTimeForRange, []);
+      store.overrideSelector(selectTasksDueForDay, [dueB, dueA]);
+      store.overrideSelector(selectTasksForPlannerDay(getDbDateStr(today)), []);
+      // Virtual membership already contains every due-today task; only the
+      // raw Today tag order tells us no position has been saved yet.
+      store.overrideSelector(selectTodayTaskIds, ['dueB', 'dueA']);
+      store.overrideSelector(selectTodayTagTaskIds, []);
+      const dispatchSpy = spyOn(store, 'dispatch');
+
+      const result = await service.addAllDueToday();
+
+      const action = dispatchSpy.calls.first().args[0] as unknown as {
+        taskIds: string[];
+      };
+      expect(action.taskIds).toEqual(['dueB', 'dueA']);
+      expect(result).toBe('ADDED');
+    });
+
+    it('fills only the dueDay members missing from a partial saved Today order', async () => {
+      taskRepeatCfgServiceMock.getAllUnprocessedRepeatableTasks$.and.returnValue(of([]));
+      const dueExisting: TaskWithDueDay = {
+        ...mockTaskWithDueDayToday,
+        id: 'dueExisting',
+        dueDay: todayStr,
+      };
+      const dueNew: TaskWithDueDay = {
+        ...mockTaskWithDueDayToday,
+        id: 'dueNew',
+        dueDay: todayStr,
+      };
+      store.overrideSelector(selectTasksWithDueTimeForRange, []);
+      store.overrideSelector(selectTasksDueForDay, [dueExisting, dueNew]);
+      store.overrideSelector(selectTasksForPlannerDay(getDbDateStr(today)), []);
+      store.overrideSelector(selectTodayTaskIds, ['dueExisting', 'dueNew']);
+      store.overrideSelector(selectTodayTagTaskIds, ['dueExisting']);
+      const dispatchSpy = spyOn(store, 'dispatch');
+
+      const result = await service.addAllDueToday();
+
+      const action = dispatchSpy.calls.first().args[0] as unknown as {
+        taskIds: string[];
+      };
+      expect(action.taskIds).toEqual(['dueNew']);
       expect(result).toBe('ADDED');
     });
 
