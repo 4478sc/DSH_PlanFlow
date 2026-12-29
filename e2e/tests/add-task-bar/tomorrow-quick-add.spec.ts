@@ -6,7 +6,6 @@ import { ensureGlobalAddTaskBarOpen } from '../../utils/element-helpers';
 
 const SETTING_LABEL = 'More detailed planning for tomorrow';
 const TOMORROW_LINK = 'magic-side-nav a[href="#/tomorrow"]';
-const DAY_MORNING = new Date('2026-06-15T10:00:00');
 const ADD_TASK_BAR = 'add-task-bar.global';
 const DUE_BUTTON = `${ADD_TASK_BAR} [data-test="add-task-bar-due-btn"]`;
 const CLEAR_DUE_BUTTON = `${ADD_TASK_BAR} [data-test="add-task-bar-clear-due-btn"]`;
@@ -80,7 +79,6 @@ const waitForAddToSettle = async (page: Page): Promise<void> => {
 
 test.describe('Tomorrow quick add', () => {
   test.beforeEach(async ({ page, workViewPage }) => {
-    await page.clock.setSystemTime(DAY_MORNING);
     await page.reload();
     await workViewPage.waitForTaskList();
   });
