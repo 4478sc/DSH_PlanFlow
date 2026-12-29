@@ -6,7 +6,7 @@
  * the final reviewed candidate, never from pull-request or user-controlled input.
  */
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -92,14 +92,9 @@ const sanitize = (value) =>
     .replace(/\s+$/gm, '')
     .trim();
 
-const clip = (text, maxLength = 600) => {
-  const value = sanitize(text);
-  return value.length > maxLength ? `${value.slice(0, maxLength)}…[truncated]` : value;
-};
-
-// Diagnostic text is written directly to the public step log on failure only.
+// Failure details come from the controlled Karma reporter. Public output receives
+// only sanitized, bounded fields under fixed labels; raw output is never printed.
 // Strip ANSI and control/format characters, collapse whitespace, and cap length.
-// Callers add fixed labels so captured test text cannot become a workflow command.
 const stripDiagnosticControls = (value) =>
   String(value ?? '')
     .replace(ANSI_RE, '')
@@ -142,108 +137,86 @@ export const parseKarmaOutput = (raw) => {
   };
 };
 
-const collectErrorBlock = (lines, start) => {
-  const block = [];
-  for (let i = start; i < lines.length && block.length < 5; i++) {
-    const line = lines[i];
-    if (i > start && /^\s*\d+\)\s+/.test(line)) break;
-    if (!line.trim()) {
-      if (block.length) break;
-      continue;
-    }
-    block.push(line);
-  }
-  return block.join('\n');
-};
-
-/** Extract a bounded, sanitized first error from captured ng test output. */
-export const extractFirstError = (raw) => {
-  const allLines = sanitize(raw).split('\n');
-  // Karma's spec reporter prints the numbered failure blocks after TOTAL.
-  // Search there first so incidental numbered lines from build output cannot win.
-  const totalIndex = allLines.reduce(
-    (last, line, index) => (/^\s*TOTAL:/.test(line) ? index : last),
-    -1,
-  );
-  const lines = totalIndex >= 0 ? allLines.slice(totalIndex + 1) : allLines;
-  const numbered = lines.findIndex((line) => /^\s*\d+\)\s+/.test(line));
-  if (numbered >= 0) {
-    return clip(collectErrorBlock(lines, numbered));
-  }
-  const failed = lines.findIndex((line) => /(?:^|\s)FAILED(?:\s|$)/.test(line));
-  if (failed >= 0) {
-    return clip(collectErrorBlock(lines, failed));
-  }
-  const error = lines.findIndex((line) =>
-    /\b(?:Error|TypeError|ReferenceError|Uncaught|Expected)\b/.test(line),
-  );
-  if (error >= 0) {
-    return clip(collectErrorBlock(lines, error));
-  }
-  const fallbackLines = lines.filter((line) => line.trim());
-  const tail = (fallbackLines.length ? fallbackLines : allLines.filter((line) => line.trim()))
-    .slice(-8)
-    .join('\n');
-  return clip(tail || 'No error output was captured.');
-};
-
-const looksLikeFailureLine = (line) =>
-  /^(?:[A-Za-z]*Error):/.test(line) || /^(?:Uncaught|Expected|Failed)\b/.test(line);
+const STRUCTURED_REPORTER_TOOL = 'planflow-karma-failure-reporter';
+const STRUCTURED_REPORT_VERSION = 1;
 const STACK_LINE_RE = /^\s*(?:at\s+|.+@.+:\d+)/;
 
-/**
- * Extract only the first Karma failure's test name and assertion/error detail.
- * The returned strings contain no line breaks or control characters.
- */
-export const extractFailureDiagnostic = (raw) => {
-  const lines = diagnosticLines(raw);
-  const totalIndex = lines.reduce(
-    (last, line, index) => (/^\s*TOTAL:/.test(line) ? index : last),
-    -1,
-  );
-  const afterTotal = totalIndex >= 0 ? lines.slice(totalIndex + 1) : lines;
-  const numbered = afterTotal.findIndex((line) => /^\s*\d+\)\s+/.test(line));
-  if (numbered < 0) {
-    return {
-      testName: '(test name unavailable)',
-      expectedActual:
-        diagnosticText(extractFirstError(raw), 600) || 'No bounded Karma error detail was captured.',
-    };
+const asBoundedString = (value) => (typeof value === 'string' ? value : '');
+
+/** Read only the first failed spec from the controlled Karma reporter's JSON. */
+export const extractFailingSpec = (report) => {
+  if (
+    !report ||
+    report.tool !== STRUCTURED_REPORTER_TOOL ||
+    report.version !== STRUCTURED_REPORT_VERSION ||
+    !Array.isArray(report.failures) ||
+    report.failures.length === 0
+  ) {
+    return null;
   }
 
-  const description = afterTotal[numbered]
-    .trim()
-    .replace(/^\d+\)\s+/, '');
-  const block = [];
-  for (let i = numbered + 1; i < afterTotal.length && block.length < 8; i++) {
-    if (/^\s*\d+\)\s+/.test(afterTotal[i])) break;
-    const line = afterTotal[i].trim();
-    if (line) block.push(line);
+  const failure = report.failures[0] ?? {};
+  const suite = Array.isArray(failure.suite)
+    ? failure.suite
+        .filter((part) => typeof part === 'string' && part.trim())
+        .map((part) => part.trim())
+    : [];
+  const description = asBoundedString(failure.description).trim();
+  const fallbackName = asBoundedString(failure.fullName).trim();
+  const testName = [...suite, description].filter(Boolean).join(' > ') || fallbackName;
+
+  const detailLines = [];
+  const logs = Array.isArray(failure.logs) ? failure.logs : [];
+  for (const log of logs) {
+    for (const rawLine of diagnosticLines(asBoundedString(log))) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      if (STACK_LINE_RE.test(line)) {
+        if (detailLines.length) break;
+        continue;
+      }
+      detailLines.push(line);
+      if (detailLines.length >= 3) break;
+    }
+    if (detailLines.length) break;
   }
 
-  const errorIndex = block.findIndex(looksLikeFailureLine);
-  const suite = errorIndex > 0 ? block.slice(0, errorIndex).join(' ') : '';
-  const errorLines = errorIndex >= 0 ? block.slice(errorIndex) : block.slice(1);
-  const detailLines = errorLines.filter((line) => !STACK_LINE_RE.test(line)).slice(0, 3);
   return {
-    testName: diagnosticText(
-      [suite, description].filter(Boolean).join(' > ') || '(test name unavailable)',
-      240,
-    ),
+    testName: diagnosticText(testName || '(test name unavailable)', 240),
     expectedActual:
       diagnosticText(detailLines.join(' '), 600) ||
-      diagnosticText(extractFirstError(raw), 600) ||
-      'No bounded Karma error detail was captured.',
+      'No structured assertion detail was captured.',
   };
 };
 
-/** Build bounded step-log lines; only called for failed groups. */
-export const buildFailureDiagnosticLines = (raw) => {
-  const diagnostic = extractFailureDiagnostic(raw);
+const readStructuredReport = (reportFile) => {
+  if (!existsSync(reportFile)) return null;
+  try {
+    return JSON.parse(readFileSync(reportFile, 'utf8'));
+  } catch {
+    return null;
+  }
+};
+
+/** Build bounded, fixed-label step-log lines from the structured report. */
+export const buildFailureDiagnosticLines = (report) => {
+  const failure = extractFailingSpec(report);
+  if (!failure) {
+    return [
+      '  failing test: (structured Karma report unavailable)',
+      '  expected/actual: The custom Karma reporter did not capture a failing spec for this group.',
+    ];
+  }
   return [
-    `  failing test: ${diagnostic.testName}`,
-    `  expected/actual: ${diagnostic.expectedActual}`,
+    `  failing test: ${failure.testName}`,
+    `  expected/actual: ${failure.expectedActual}`,
   ];
+};
+
+const buildStructuredFirstError = (report) => {
+  const failure = extractFailingSpec(report);
+  if (!failure) return null;
+  return `Failing test: ${failure.testName}\nExpected/actual: ${failure.expectedActual}`;
 };
 
 const escapeHtml = (text) =>
@@ -309,6 +282,7 @@ const run = () => {
   const root = process.cwd();
   const logDir = path.join(root, '.tmp', 'unit-ci');
   const summaryFile = path.join(logDir, 'summary.md');
+  const karmaReportFile = path.join(logDir, 'karma-failure-report.json');
   const ngBin = path.join(
     root,
     'node_modules',
@@ -350,8 +324,10 @@ const run = () => {
         'test',
         '--watch=false',
         '--browsers=ChromeHeadless',
+        '--karma-config=.github/karma/karma.ci.conf.cjs',
         ...group.specs.map((spec) => `--include=${spec}`),
       ];
+      rmSync(karmaReportFile, { force: true });
       const startedAt = Date.now();
       const child = spawnSync(ngBin, args, {
         cwd: root,
@@ -362,6 +338,7 @@ const run = () => {
       });
       const output = [child.stdout ?? '', child.stderr ?? ''].filter(Boolean).join('\n');
       writeFileSync(path.join(logDir, `${group.name}.log`), output, 'utf8');
+      const report = readStructuredReport(karmaReportFile);
 
       const parsed = parseKarmaOutput(output);
       const launchError = child.error
@@ -373,16 +350,21 @@ const run = () => {
         parsed.foundTotal &&
         parsed.passed >= 1 &&
         parsed.failed === 0;
+      const structuredFirstError = buildStructuredFirstError(report);
       let firstError = null;
       if (!ok) {
         if (launchError) {
           firstError = launchError;
         } else if (!parsed.foundTotal) {
-          firstError = `No Karma TOTAL line was found (build/browser failure or no tests executed).\n${extractFirstError(output)}`;
+          firstError = 'No Karma TOTAL line was found (build/browser failure or no tests executed).';
+          if (structuredFirstError) firstError += `\n${structuredFirstError}`;
         } else if (parsed.passed < 1) {
-          firstError = `Karma recorded zero successful tests.\n${extractFirstError(output)}`;
+          firstError = 'Karma recorded zero successful tests.';
+          if (structuredFirstError) firstError += `\n${structuredFirstError}`;
         } else {
-          firstError = extractFirstError(output);
+          firstError =
+            structuredFirstError ||
+            'Structured Karma failure report did not contain a failing spec for this group.';
         }
       }
       const status =
@@ -396,7 +378,7 @@ const run = () => {
         `${ok ? 'PASS' : 'FAIL'} ${group.name}: ${parsed.passed} passed, ${parsed.failed} failed (${status}, ${seconds}s)`,
       );
       if (!ok) {
-        for (const line of buildFailureDiagnosticLines(output)) {
+        for (const line of buildFailureDiagnosticLines(report)) {
           console.log(line);
         }
       }
