@@ -14,6 +14,7 @@ import { SnackService } from '../../../core/snack/snack.service';
 import { SyncTriggerService } from '../../../imex/sync/sync-trigger.service';
 import { iosInterface } from '../../ios/ios-interface';
 import { Log } from '../../../core/log';
+import { DateService } from '../../../core/date/date.service';
 
 describe('IosShareService', () => {
   let plugin: jasmine.SpyObj<IosSharePlugin>;
@@ -59,6 +60,7 @@ describe('IosShareService', () => {
         { provide: OperationWriteFlushService, useValue: flush },
         { provide: OperationCaptureService, useValue: capture },
         { provide: SnackService, useValue: { open: jasmine.createSpy('open') } },
+        { provide: DateService, useValue: { todayStr: () => '2026-10-15' } },
       ],
     });
     store = TestBed.inject(MockStore);
@@ -94,6 +96,7 @@ describe('IosShareService', () => {
         isAddToBacklog: false,
         isAddToBottom: true,
         isIgnoreShortSyntax: true,
+        today: '2026-10-15',
       }),
     );
     expect(plugin.acknowledge).toHaveBeenCalledOnceWith({ id });

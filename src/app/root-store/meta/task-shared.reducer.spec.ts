@@ -17,6 +17,7 @@ import { PlannerActions } from '../../features/planner/store/planner.actions';
 import {
   plannerFeatureKey,
   plannerInitialState,
+  plannerReducer,
 } from '../../features/planner/store/planner.reducer';
 import { appStateFeatureKey } from '../app-state/app-state.reducer';
 import { TODAY_TAG } from '../../features/tag/tag.const';
@@ -262,6 +263,48 @@ describe('taskSharedMetaReducer', () => {
         },
         action,
       );
+    });
+
+    it('replays day1 addTask plus an unsectioned move without rewriting raw Today (no hints)', () => {
+      const day1 = '2027-01-15';
+      const day2 = '2027-01-16';
+      let state = {
+        ...baseState,
+        [appStateFeatureKey]: { todayStr: day2, startOfNextDayDiffMs: 0 },
+        [TAG_FEATURE_NAME]: {
+          ...baseState[TAG_FEATURE_NAME],
+          entities: {
+            ...baseState[TAG_FEATURE_NAME].entities,
+            [TODAY_TAG.id]: {
+              ...baseState[TAG_FEATURE_NAME].entities[TODAY_TAG.id],
+              taskIds: ['existing1', 'existing2'],
+            },
+          },
+        },
+      } as RootState;
+
+      for (const id of ['u1', 'u2', 'u3', 'u4']) {
+        state = metaReducer(
+          state,
+          createAddTaskAction({ id, dueDay: day2 }, { today: day1, isAddToBottom: true }),
+        ) as RootState;
+      }
+
+      state = {
+        ...state,
+        [plannerFeatureKey]: plannerReducer(
+          state[plannerFeatureKey],
+          PlannerActions.moveInList({
+            targetDay: day2,
+            fromIndex: 0,
+            toIndex: 3,
+          }),
+        ),
+      };
+
+      const todayTag = state[TAG_FEATURE_NAME].entities[TODAY_TAG.id] as Tag;
+      expect(todayTag.taskIds).toEqual(['existing1', 'existing2']);
+      expect(state[plannerFeatureKey].days[day2]).toEqual(['u2', 'u3', 'u4', 'u1']);
     });
 
     it('should auto-plan newly added tasks with a deadline today in the same action', () => {

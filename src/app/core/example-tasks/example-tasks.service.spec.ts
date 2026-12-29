@@ -11,6 +11,7 @@ import { WorkContextType } from '../../features/work-context/work-context.model'
 import { INBOX_PROJECT } from '../../features/project/project.const';
 import { Task } from '../../features/tasks/task.model';
 import { SyncTriggerService } from '../../imex/sync/sync-trigger.service';
+import { DateService } from '../date/date.service';
 
 describe('ExampleTasksService', () => {
   let store: MockStore;
@@ -56,6 +57,7 @@ describe('ExampleTasksService', () => {
         },
         { provide: TaskService, useValue: taskService },
         { provide: TranslateService, useValue: translateService },
+        { provide: DateService, useValue: { todayStr: () => '2026-10-15' } },
       ],
     });
 

@@ -104,6 +104,11 @@ export const TaskSharedActions = createActionGroup({
       autoPlanToday?: string;
       autoPlanStartOfNextDayDiffMs?: number;
       isExampleTask?: boolean;
+      /**
+       * Logical day captured when the task was created. Replaying the op on a
+       * later day must not reinterpret a dueDay-only task as due today.
+       */
+      today?: string;
     }) => ({
       ...taskProps,
       meta: {

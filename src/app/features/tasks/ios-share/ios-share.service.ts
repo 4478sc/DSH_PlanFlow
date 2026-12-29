@@ -5,6 +5,7 @@ import { Store } from '@ngrx/store';
 import { concatMap, startWith } from 'rxjs';
 import { Log } from '../../../core/log';
 import { SnackService } from '../../../core/snack/snack.service';
+import { DateService } from '../../../core/date/date.service';
 import { TaskSharedActions } from '../../../root-store/meta/task-shared.actions';
 import { IS_IOS_NATIVE } from '../../../util/is-native-platform';
 import { INBOX_PROJECT } from '../../project/project.const';
@@ -43,6 +44,7 @@ export class IosShareService {
   private _importer = inject(NativeCaptureImporter);
   private _destroyRef = inject(DestroyRef);
   private _snack = inject(SnackService);
+  private _dateService = inject(DateService);
 
   start(): void {
     if (!this._plugin) {
@@ -76,7 +78,8 @@ export class IosShareService {
       // The native extension enforces the same existing external-input limits.
       // Check again before a bridge payload becomes a synced task.
       isValid: (share) => !!share.text.trim() && share.text.length <= 100_000,
-      createTask: (share) => this._store.dispatch(addInboxTaskAction(share)),
+      createTask: (share) =>
+        this._store.dispatch(addInboxTaskAction(share, this._dateService.todayStr())),
       acknowledge: (id) => plugin.acknowledge({ id }),
     };
     const { invalid } = await this._importer.importPending(source);
@@ -88,6 +91,7 @@ export class IosShareService {
 
 const addInboxTaskAction = (
   share: IosShare,
+  today: string,
 ): ReturnType<typeof TaskSharedActions.addTask> =>
   TaskSharedActions.addTask({
     task: {
@@ -103,4 +107,5 @@ const addInboxTaskAction = (
     isAddToBacklog: false,
     isAddToBottom: true,
     isIgnoreShortSyntax: true,
+    today,
   });

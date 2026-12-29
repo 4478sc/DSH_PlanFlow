@@ -165,6 +165,7 @@ export class AssistantCaptureService {
         isAddToBacklog: false,
         isAddToBottom: false,
         isIgnoreShortSyntax: true,
+        today: this._dateService.todayStr(),
       }),
     );
     if (repeatCfg) {
