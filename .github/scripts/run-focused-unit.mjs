@@ -97,6 +97,34 @@ const clip = (text, maxLength = 600) => {
   return value.length > maxLength ? `${value.slice(0, maxLength)}…[truncated]` : value;
 };
 
+// Diagnostic text is written directly to the public step log on failure only.
+// Strip ANSI and control/format characters, collapse whitespace, and cap length.
+// Callers add fixed labels so captured test text cannot become a workflow command.
+const stripDiagnosticControls = (value) =>
+  String(value ?? '')
+    .replace(ANSI_RE, '')
+    .replace(/\u001b/g, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(
+      /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g,
+      '',
+    );
+
+const diagnosticText = (value, maxLength) => {
+  const text = stripDiagnosticControls(value)
+    .replace(/::/g, ': :')
+    .replace(/##\[/g, '## [')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length > maxLength ? `${text.slice(0, maxLength)}...[truncated]` : text;
+};
+
+const diagnosticLines = (raw) =>
+  stripDiagnosticControls(raw)
+    .replace(/\t/g, '  ')
+    .split('\n')
+    .map((line) => line.replace(/\s+$/g, ''));
+
 /** Parse the final Karma summary line. */
 export const parseKarmaOutput = (raw) => {
   const text = stripAnsi(raw);
@@ -157,6 +185,65 @@ export const extractFirstError = (raw) => {
     .slice(-8)
     .join('\n');
   return clip(tail || 'No error output was captured.');
+};
+
+const looksLikeFailureLine = (line) =>
+  /^(?:[A-Za-z]*Error):/.test(line) || /^(?:Uncaught|Expected|Failed)\b/.test(line);
+const STACK_LINE_RE = /^\s*(?:at\s+|.+@.+:\d+)/;
+
+/**
+ * Extract only the first Karma failure's test name and assertion/error detail.
+ * The returned strings contain no line breaks or control characters.
+ */
+export const extractFailureDiagnostic = (raw) => {
+  const lines = diagnosticLines(raw);
+  const totalIndex = lines.reduce(
+    (last, line, index) => (/^\s*TOTAL:/.test(line) ? index : last),
+    -1,
+  );
+  const afterTotal = totalIndex >= 0 ? lines.slice(totalIndex + 1) : lines;
+  const numbered = afterTotal.findIndex((line) => /^\s*\d+\)\s+/.test(line));
+  if (numbered < 0) {
+    return {
+      testName: '(test name unavailable)',
+      expectedActual:
+        diagnosticText(extractFirstError(raw), 600) || 'No bounded Karma error detail was captured.',
+    };
+  }
+
+  const description = afterTotal[numbered]
+    .trim()
+    .replace(/^\d+\)\s+/, '');
+  const block = [];
+  for (let i = numbered + 1; i < afterTotal.length && block.length < 8; i++) {
+    if (/^\s*\d+\)\s+/.test(afterTotal[i])) break;
+    const line = afterTotal[i].trim();
+    if (line) block.push(line);
+  }
+
+  const errorIndex = block.findIndex(looksLikeFailureLine);
+  const suite = errorIndex > 0 ? block.slice(0, errorIndex).join(' ') : '';
+  const errorLines = errorIndex >= 0 ? block.slice(errorIndex) : block.slice(1);
+  const detailLines = errorLines.filter((line) => !STACK_LINE_RE.test(line)).slice(0, 3);
+  return {
+    testName: diagnosticText(
+      [suite, description].filter(Boolean).join(' > ') || '(test name unavailable)',
+      240,
+    ),
+    expectedActual:
+      diagnosticText(detailLines.join(' '), 600) ||
+      diagnosticText(extractFirstError(raw), 600) ||
+      'No bounded Karma error detail was captured.',
+  };
+};
+
+/** Build bounded step-log lines; only called for failed groups. */
+export const buildFailureDiagnosticLines = (raw) => {
+  const diagnostic = extractFailureDiagnostic(raw);
+  return [
+    `  failing test: ${diagnostic.testName}`,
+    `  expected/actual: ${diagnostic.expectedActual}`,
+  ];
 };
 
 const escapeHtml = (text) =>
@@ -308,6 +395,11 @@ const run = () => {
       console.log(
         `${ok ? 'PASS' : 'FAIL'} ${group.name}: ${parsed.passed} passed, ${parsed.failed} failed (${status}, ${seconds}s)`,
       );
+      if (!ok) {
+        for (const line of buildFailureDiagnosticLines(output)) {
+          console.log(line);
+        }
+      }
       results.push({
         name: group.name,
         specCount: group.specs.length,
