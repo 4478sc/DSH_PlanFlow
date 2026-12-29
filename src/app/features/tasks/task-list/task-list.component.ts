@@ -49,7 +49,10 @@ import { selectTaskFeatureState } from '../store/task.selectors';
 import { selectAllSectionsOrEmpty } from '../../section/store/section.selectors';
 import { selectTodayTagTaskIds } from '../../tag/store/tag.reducer';
 import type { SectionUnsectionedOrderHint } from '../../section/section.model';
-import { projectPlannerDayOrder } from '../../section/section-unsectioned-order.util';
+import {
+  hasSectionUnsectionedOrderHints,
+  projectPlannerDayOrder,
+} from '../../section/section-unsectioned-order.util';
 import {
   DragPointer,
   DropListService,
@@ -748,19 +751,14 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
     if (isTimed(taskId)) return;
 
     const sections = this._allSections();
-    const hasDayHints = sections.some(
-      (section) =>
-        section.contextId === this._tomorrowPlanningView.tomorrowContextId() &&
-        section.contextType === WorkContextType.TAG &&
-        Object.keys(section.unsectionedOrderHints ?? {}).length > 0,
-    );
+    const hasDayHints = hasSectionUnsectionedOrderHints(sections, day);
     const projectedFullIds = projectPlannerDayOrder({
       day,
       rawDayIds: dayIds,
       sections,
       getTask: (id) => taskEntities?.[id],
       todayTaskIds: this._todayTagTaskIds(),
-      orderToken: plannerState?.unsectionedOrderToken,
+      orderToken: plannerState?.unsectionedOrderTokens?.[day],
     });
     const visibleNormalIds = newOrderedIds.filter((id) => !isTimed(id));
     const anchor = getAnchorFromDragDrop(taskId, visibleNormalIds);
@@ -830,19 +828,9 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
     ) {
       return;
     }
-    this._store.dispatch(
-      PlannerActions.upsertPlannerDay({
-        day,
-        taskIds: nextFullIds,
-        ...(hasDayHints
-          ? { unsectionedOrderToken: this._createUnsectionedOrderToken() }
-          : {}),
-      }),
-    );
-  }
-
-  private _createUnsectionedOrderToken(): string {
-    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    // The PLANNER reducer bumps this day's deterministic order generation,
+    // which invalidates old hints even when nextFullIds equals the raw day.
+    this._store.dispatch(PlannerActions.upsertPlannerDay({ day, taskIds: nextFullIds }));
   }
 
   /**
@@ -877,8 +865,8 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
       visibleTaskIds,
       baseDayIds: [...dayIds],
       createdAt: Date.now(),
-      ...(plannerState?.unsectionedOrderToken
-        ? { baseOrderToken: plannerState.unsectionedOrderToken }
+      ...(plannerState?.unsectionedOrderTokens?.[day]
+        ? { baseOrderToken: plannerState.unsectionedOrderTokens[day] }
         : {}),
     };
   }

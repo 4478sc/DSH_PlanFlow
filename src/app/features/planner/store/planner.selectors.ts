@@ -112,7 +112,7 @@ export const selectTasksForPlannerDay = (day: string) => {
         sections,
         getTask: (id) => taskById.get(id),
         todayTaskIds,
-        orderToken: plannerState.unsectionedOrderToken,
+        orderToken: plannerState.unsectionedOrderTokens?.[day],
       });
       const ordered: TaskCopy[] = [];
       for (const id of projectedIds) {
@@ -204,7 +204,7 @@ export const selectPlannerDayMap = createSelector(
         sections,
         getTask: (id) => taskMap.get(id),
         todayTaskIds,
-        orderToken: plannerState.unsectionedOrderToken,
+        orderToken: plannerState.unsectionedOrderTokens?.[dayDate],
       });
       map[dayDate] = tids.map((id) => taskMap.get(id) as TaskCopy).filter((t) => !!t);
     });
@@ -242,7 +242,7 @@ const getPlannerDay = (
           rawDayIds: (plannerState.days[dayDate] || []) as string[],
           sections,
           getTask: (id) => taskMap.get(id),
-          orderToken: plannerState.unsectionedOrderToken,
+          orderToken: plannerState.unsectionedOrderTokens?.[dayDate],
         });
   const tIds = projectedDayIds.filter((id) => !allPlannedIdSet.has(id));
   const normalTasks = tIds

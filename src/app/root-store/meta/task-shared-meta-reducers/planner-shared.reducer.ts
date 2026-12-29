@@ -21,6 +21,7 @@ import {
   taskAdapter,
 } from '../../../features/tasks/store/task.reducer';
 import {
+  bumpUnsectionedOrderToken,
   plannerFeatureKey,
   PlannerState,
 } from '../../../features/planner/store/planner.reducer';
@@ -41,6 +42,7 @@ const handleTransferTask = (
   newDay: string,
   prevDay: string,
   targetTaskId?: string,
+  targetTaskIds?: string[],
 ): RootState => {
   // First, update the task's dueDay and clear dueWithTime (from task.reducer)
   state = {
@@ -70,30 +72,48 @@ const handleTransferTask = (
   const updatePrevDay =
     prevDay === ADD_TASK_PANEL_ID || prevDay === OVERDUE_LIST_ID || !daysCopy[prevDay];
 
+  const changedDays = new Set<string>();
   if (!updatePrevDay && daysCopy[prevDay]) {
-    daysCopy[prevDay] = daysCopy[prevDay].filter((id: string) => id !== task.id);
+    const previousDayFiltered = daysCopy[prevDay].filter((id: string) => id !== task.id);
+    if (previousDayFiltered.length !== daysCopy[prevDay].length) {
+      daysCopy[prevDay] = previousDayFiltered;
+      changedDays.add(prevDay);
+    }
   }
 
   // Update new day (add task)
   const updateNextDay = newDay !== ADD_TASK_PANEL_ID && newDay !== today;
 
   if (updateNextDay) {
-    const targetDays = daysCopy[newDay] || [];
-    daysCopy[newDay] = unique([
-      ...targetDays.slice(0, targetIndex),
-      task.id,
-      ...targetDays.slice(targetIndex),
-    ])
-      // when moving a parent to the day, collapse its sub-tasks under it on
-      // THIS day only (other days keep their own scheduling — see #9019)
-      .filter((id: string) => !task.subTaskIds.includes(id));
+    if (targetTaskIds?.includes(task.id)) {
+      daysCopy[newDay] = unique(targetTaskIds).filter(
+        (id: string) => !task.subTaskIds.includes(id),
+      );
+    } else {
+      const targetDays = daysCopy[newDay] || [];
+      daysCopy[newDay] = unique([
+        ...targetDays.slice(0, targetIndex),
+        task.id,
+        ...targetDays.slice(targetIndex),
+      ])
+        // when moving a parent to the day, collapse its sub-tasks under it on
+        // THIS day only (other days keep their own scheduling — see #9019)
+        .filter((id: string) => !task.subTaskIds.includes(id));
+    }
+    changedDays.add(newDay);
   }
+
+  let orderTokens = plannerState.unsectionedOrderTokens;
+  changedDays.forEach((day) => {
+    orderTokens = bumpUnsectionedOrderToken(orderTokens, day);
+  });
 
   state = {
     ...state,
     [plannerFeatureKey]: {
       ...plannerState,
       days: daysCopy,
+      ...(orderTokens ? { unsectionedOrderTokens: orderTokens } : {}),
     },
   };
 
@@ -313,7 +333,7 @@ const handleMoveBeforeTask = (
 
 const createActionHandlers = (state: RootState, action: Action): ActionHandlerMap => ({
   [PlannerActions.transferTask.type]: () => {
-    const { task, today, targetIndex, newDay, prevDay, targetTaskId } =
+    const { task, today, targetIndex, newDay, prevDay, targetTaskId, targetTaskIds } =
       action as ReturnType<typeof PlannerActions.transferTask>;
     return handleTransferTask(
       state,
@@ -323,6 +343,7 @@ const createActionHandlers = (state: RootState, action: Action): ActionHandlerMa
       newDay,
       prevDay,
       targetTaskId,
+      targetTaskIds,
     );
   },
   [PlannerActions.planTaskForDay.type]: () => {

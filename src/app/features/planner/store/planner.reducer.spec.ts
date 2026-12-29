@@ -53,27 +53,45 @@ describe('Planner Reducer', () => {
         days: {
           someDay: ['1', '2'],
         },
+        unsectionedOrderTokens: { someDay: '1' },
       });
     });
   });
 
-  describe('upsertPlannerDay hint generation', () => {
-    it('stores the new ordinary-order token carried by the action', () => {
+  describe('per-day hint generations', () => {
+    it('bumps only the changed day on upsert, even when its order is unchanged', () => {
+      const state = {
+        ...plannerInitialState,
+        days: { day: ['a'], otherDay: ['x'] },
+        unsectionedOrderTokens: { day: '1', otherDay: '7' },
+      };
+      const first = plannerReducer(
+        state,
+        PlannerActions.upsertPlannerDay({ day: 'day', taskIds: ['a', 'b'] }),
+      );
+      expect(first.days.day).toEqual(['a', 'b']);
+      expect(first.unsectionedOrderTokens).toEqual({ day: '2', otherDay: '7' });
+
+      const sameOrder = plannerReducer(
+        first,
+        PlannerActions.upsertPlannerDay({ day: 'day', taskIds: ['a', 'b'] }),
+      );
+      expect(sameOrder.unsectionedOrderTokens).toEqual({ day: '3', otherDay: '7' });
+      expect(sameOrder.unsectionedOrderTokens?.otherDay).toBe('7');
+    });
+
+    it('bumps only the target day on moveInList', () => {
       const result = plannerReducer(
         {
           ...plannerInitialState,
-          days: { day: ['a'] },
-          unsectionedOrderToken: 'old',
+          days: { day: ['a', 'b'], otherDay: ['x'] },
+          unsectionedOrderTokens: { day: '2', otherDay: '4' },
         },
-        PlannerActions.upsertPlannerDay({
-          day: 'day',
-          taskIds: ['a', 'b'],
-          unsectionedOrderToken: 'new',
-        }),
+        PlannerActions.moveInList({ targetDay: 'day', fromIndex: 0, toIndex: 1 }),
       );
 
-      expect(result.unsectionedOrderToken).toBe('new');
-      expect(result.days.day).toEqual(['a', 'b']);
+      expect(result.unsectionedOrderTokens).toEqual({ day: '3', otherDay: '4' });
+      expect(result.days.day).toEqual(['b', 'a']);
     });
   });
 

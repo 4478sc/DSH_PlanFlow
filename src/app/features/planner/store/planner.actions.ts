@@ -9,12 +9,7 @@ import { OpType } from '../../../op-log/core/operation.types';
 export const PlannerActions = createActionGroup({
   source: 'Planner',
   events: {
-    'Upsert Planner Day': (plannerProps: {
-      day: string;
-      taskIds: string[];
-      /** New ordinary-order generation; invalidates section return hints. */
-      unsectionedOrderToken?: string;
-    }) => ({
+    'Upsert Planner Day': (plannerProps: { day: string; taskIds: string[] }) => ({
       ...plannerProps,
       meta: {
         isPersistent: true,
@@ -44,6 +39,12 @@ export const PlannerActions = createActionGroup({
       newDay: string | typeof ADD_TASK_PANEL_ID;
       targetIndex: number;
       targetTaskId?: string;
+      /**
+       * Full target-day order computed from the visible projection. Optional
+       * for old operations; when present the target day keeps exactly this
+       * order (still filtered for collapsed subtasks).
+       */
+      targetTaskIds?: string[];
       today: string;
     }) => ({
       ...plannerProps,

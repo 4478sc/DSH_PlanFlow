@@ -33,6 +33,7 @@ describe('plannerSharedMetaReducer', () => {
       newDay: string,
       prevDay: string,
       targetTaskId?: string,
+      targetTaskIds?: string[],
     ) =>
       PlannerActions.transferTask({
         task,
@@ -41,6 +42,7 @@ describe('plannerSharedMetaReducer', () => {
         newDay,
         prevDay,
         targetTaskId,
+        ...(targetTaskIds ? { targetTaskIds } : {}),
       });
 
     it('should remove task from Today tag when moving from today to different day', () => {
@@ -81,6 +83,37 @@ describe('plannerSharedMetaReducer', () => {
       expect(resultState.planner.days[todayStr]).toEqual(['task2']);
       // task1 should be added to the new day
       expect(resultState.planner.days['2099-12-31']).toContain('task1');
+    });
+
+    it('uses the projected target order and bumps both affected day generations', () => {
+      const todayStr = getDbDateStr();
+      const testState = createStateWithExistingTasks([], [], [], []);
+      testState.planner = {
+        ...testState.planner,
+        days: {
+          '2024-01-15': ['task1'],
+          '2024-01-16': ['other'],
+        },
+      };
+      const task = createMockTask({ id: 'task1' });
+      const action = createTransferTaskAction(
+        task,
+        todayStr,
+        0,
+        '2024-01-16',
+        '2024-01-15',
+        'other',
+        ['task1', 'other'],
+      );
+
+      metaReducer(testState, action);
+      const resultState = mockReducer.calls.mostRecent().args[0];
+      expect(resultState.planner.days['2024-01-15']).toEqual([]);
+      expect(resultState.planner.days['2024-01-16']).toEqual(['task1', 'other']);
+      expect(resultState.planner.unsectionedOrderTokens).toEqual({
+        '2024-01-15': '1',
+        '2024-01-16': '1',
+      });
     });
 
     it('should not touch a sub-task scheduled for a different day when transferring the parent (#9019)', () => {

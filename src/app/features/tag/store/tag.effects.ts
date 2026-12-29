@@ -11,10 +11,8 @@ import {
   tap,
 } from 'rxjs/operators';
 import { Store } from '@ngrx/store';
-import {
-  selectTodayTagRepair,
-  selectTodayTaskIds,
-} from '../../work-context/store/work-context.selectors';
+import { selectTodayTaskIds } from '../../work-context/store/work-context.selectors';
+import { selectTodayTagRepairWithPlannerOrder } from '../../work-context/store/today-tag-repair.selectors';
 import { T } from '../../../t.const';
 import { SnackService } from '../../../core/snack/snack.service';
 import { deleteTag, deleteTags, updateTag } from './tag.actions';
@@ -245,11 +243,11 @@ export class TagEffects {
    * SAFETY: Protected by skipDuringSyncWindow() - won't fire during sync replay
    * or post-sync cooldown period.
    *
-   * @see selectTodayTagRepair - detects inconsistencies between TODAY_TAG.taskIds and task.dueDay
+   * @see selectTodayTagRepairWithPlannerOrder - repairs TODAY_TAG.taskIds in planner order
    * @see ARCHITECTURE-DECISIONS.md Decision #2
    */
   repairTodayTagConsistency$: Observable<unknown> = createEffect(() =>
-    this._store$.select(selectTodayTagRepair).pipe(
+    this._store$.select(selectTodayTagRepairWithPlannerOrder).pipe(
       skipDuringSyncWindow(),
       filter(
         (repair): repair is { needsRepair: boolean; repairedTaskIds: string[] } =>

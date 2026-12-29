@@ -54,7 +54,7 @@ export const selectTomorrowPlanningTaskIds = createSelector(
       sections,
       getTask: (id) => byId.get(id),
       todayTaskIds: todayOrderedTaskIds,
-      orderToken: plannerState.unsectionedOrderToken,
+      orderToken: plannerState.unsectionedOrderTokens?.[tomorrowStr],
     });
     const plannerIdSet = new Set(plannerIds);
     const memberIds = new Set<string>();

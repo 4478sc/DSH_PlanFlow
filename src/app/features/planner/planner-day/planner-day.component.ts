@@ -39,6 +39,18 @@ import { DateTimeFormatService } from '../../../core/date-time-format/date-time-
 import { parseDbDateStr } from '../../../util/parse-db-date-str';
 import { ScheduleExternalDragService } from '../../schedule/schedule-week/schedule-external-drag.service';
 import { safeFormatDate } from '../../../util/safe-format-date';
+import { selectPlannerState } from '../store/planner.selectors';
+import { selectTaskFeatureState } from '../../tasks/store/task.selectors';
+import { selectAllSectionsOrEmpty } from '../../section/store/section.selectors';
+import { selectTodayTagTaskIds } from '../../tag/store/tag.reducer';
+import {
+  hasSectionUnsectionedOrderHints,
+  projectPlannerDayOrder,
+} from '../../section/section-unsectioned-order.util';
+import {
+  applyPlannerVisibleOrder,
+  getVisiblePlannerIdsAfterMove,
+} from '../planner-visible-order.util';
 
 @Component({
   selector: 'planner-day',
@@ -72,6 +84,10 @@ export class PlannerDayComponent {
   private _layoutService = inject(LayoutService);
   private _dateTimeFormatService = inject(DateTimeFormatService);
   private _externalDragService = inject(ScheduleExternalDragService);
+  private readonly _plannerState = this._store.selectSignal(selectPlannerState);
+  private readonly _taskState = this._store.selectSignal(selectTaskFeatureState);
+  private readonly _allSections = this._store.selectSignal(selectAllSectionsOrEmpty);
+  private readonly _todayTagTaskIds = this._store.selectSignal(selectTodayTagTaskIds);
 
   // TODO: Skipped for migration because:
   //  This input is used in a control flow expression (e.g. `@if` or `*ngIf`)
@@ -170,15 +186,23 @@ export class PlannerDayComponent {
             }),
           );
         } else {
-          this._store.dispatch(
-            PlannerActions.moveInList({
-              targetDay: ev.container.data,
-              fromIndex: ev.previousIndex,
-              toIndex: ev.currentIndex,
-            }),
+          this._commitTodoOrderFromVisible(
+            newDay,
+            allItems as TaskCopy[],
+            task,
+            ev.currentIndex,
           );
         }
       } else {
+        const targetTaskIds =
+          newDay !== this._dateService.todayStr()
+            ? this._getVisibleInsertedDayIds(
+                newDay,
+                allItems as TaskCopy[],
+                task.id,
+                ev.currentIndex,
+              )
+            : undefined;
         this._store.dispatch(
           PlannerActions.transferTask({
             task: task,
@@ -187,10 +211,55 @@ export class PlannerDayComponent {
             targetIndex: ev.currentIndex,
             today: this._dateService.todayStr(),
             targetTaskId: allItems[ev.currentIndex]?.id,
+            ...(targetTaskIds ? { targetTaskIds } : {}),
           }),
         );
       }
     }
+  }
+
+  private _getProjectedDayIds(day: string): string[] {
+    const plannerState = this._plannerState();
+    const taskEntities = this._taskState()?.entities;
+    return projectPlannerDayOrder({
+      day,
+      rawDayIds: plannerState?.days?.[day] ?? [],
+      sections: this._allSections(),
+      getTask: (id) => taskEntities?.[id],
+      todayTaskIds: this._todayTagTaskIds(),
+      orderToken: plannerState?.unsectionedOrderTokens?.[day],
+    });
+  }
+
+  private _getVisibleInsertedDayIds(
+    day: string,
+    items: TaskCopy[],
+    taskId: string,
+    targetIndex: number,
+  ): string[] {
+    const visibleAfter = getVisiblePlannerIdsAfterMove(
+      items.map((item) => item.id),
+      taskId,
+      targetIndex,
+    );
+    return applyPlannerVisibleOrder(this._getProjectedDayIds(day), visibleAfter, taskId);
+  }
+
+  private _commitTodoOrderFromVisible(
+    day: string,
+    items: TaskCopy[],
+    task: TaskCopy,
+    targetIndex: number,
+  ): void {
+    const rawDayIds = this._plannerState()?.days?.[day] ?? [];
+    const nextDayIds = this._getVisibleInsertedDayIds(day, items, task.id, targetIndex);
+    const sameAsRaw =
+      nextDayIds.length === rawDayIds.length &&
+      nextDayIds.every((id, index) => id === rawDayIds[index]);
+    if (!hasSectionUnsectionedOrderHints(this._allSections(), day) && sameAsRaw) {
+      return;
+    }
+    this._store.dispatch(PlannerActions.upsertPlannerDay({ day, taskIds: nextDayIds }));
   }
 
   editTaskReminderOrReScheduleIfPossible(task: TaskCopy, newDay?: string): void {

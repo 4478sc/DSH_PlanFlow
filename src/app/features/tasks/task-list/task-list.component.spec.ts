@@ -1220,7 +1220,7 @@ describe('TaskListComponent', () => {
         expect(action.taskIds).toEqual(['x', 'u1', 'sec-task', 'u2', 'u3']);
       });
 
-      it('writes a fresh order token even when a reorder restores the hint base order', () => {
+      it('dispatches a planner update even when a reorder restores the hint base order', () => {
         store.setState({
           planner: {
             days: { [TOMORROW]: ['u1', 'x', 'u2'] },
@@ -1263,11 +1263,9 @@ describe('TaskListComponent', () => {
         const action = (store.dispatch as jasmine.Spy).calls.mostRecent().args[0] as {
           type: string;
           taskIds: string[];
-          unsectionedOrderToken?: string;
         };
         expect(action.type).toBe(PlannerActions.upsertPlannerDay.type);
         expect(action.taskIds).toEqual(['u1', 'x', 'u2']);
-        expect(typeof action.unsectionedOrderToken).toBe('string');
       });
 
       it('passes a source-section return hint for a Tomorrow drag out of a section', () => {

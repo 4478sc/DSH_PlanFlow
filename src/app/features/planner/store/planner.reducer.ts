@@ -13,12 +13,23 @@ export interface PlannerState {
   };
   addPlannedTasksDialogLastShown: string | undefined;
   /**
-   * Generation of the last ordinary no-section reorder. Section return hints
-   * store the generation they were created under; a later user reorder sets a
-   * new one even if the resulting order happens to equal the old base.
+   * Per-day generation of ordinary reorders (Tomorrow no-section, Planner drag
+   * and keyboard moves). Section return hints store the generation for their
+   * own day; a later reorder of that day sets a new one, even when the resulting
+   * order happens to equal the old base. Other days are untouched.
    */
-  unsectionedOrderToken?: string;
+  unsectionedOrderTokens?: Record<string, string>;
 }
+
+/** Deterministic per-day generation bump used by planner order actions. */
+export const bumpUnsectionedOrderToken = (
+  tokens: Record<string, string> | undefined,
+  day: string,
+): Record<string, string> => {
+  const previous = tokens?.[day];
+  const previousNumber = previous && /^\d+$/.test(previous) ? Number(previous) : 0;
+  return { ...(tokens ?? {}), [day]: String(previousNumber + 1) };
+};
 
 export const plannerInitialState: PlannerState = {
   days: {},
@@ -79,9 +90,10 @@ export const plannerReducer = createReducer(
       ...state.days,
       [action.day]: action.taskIds,
     },
-    ...(action.unsectionedOrderToken
-      ? { unsectionedOrderToken: action.unsectionedOrderToken }
-      : {}),
+    unsectionedOrderTokens: bumpUnsectionedOrderToken(
+      state.unsectionedOrderTokens,
+      action.day,
+    ),
   })),
 
   on(
@@ -140,6 +152,10 @@ export const plannerReducer = createReducer(
         ...state.days,
         [action.targetDay]: moveItemInArray(targetDays, action.fromIndex, action.toIndex),
       },
+      unsectionedOrderTokens: bumpUnsectionedOrderToken(
+        state.unsectionedOrderTokens,
+        action.targetDay,
+      ),
     };
   }),
 
@@ -147,7 +163,7 @@ export const plannerReducer = createReducer(
     // TODO check if we can mutate less
     const daysCopy = { ...state.days };
     // filter out from other days
-    let wasMutated = false;
+    const mutatedDays = new Set<string>();
     Object.keys(daysCopy).forEach((dayI) => {
       // Use indexOf once instead of includes + filter (avoids double scan)
       const fromIndex = daysCopy[dayI].indexOf(action.fromTask.id);
@@ -156,7 +172,7 @@ export const plannerReducer = createReducer(
           ...daysCopy[dayI].slice(0, fromIndex),
           ...daysCopy[dayI].slice(fromIndex + 1),
         ];
-        wasMutated = true;
+        mutatedDays.add(dayI);
       }
       const toIndex = daysCopy[dayI].indexOf(action.toTaskId);
       if (toIndex > -1) {
@@ -164,18 +180,24 @@ export const plannerReducer = createReducer(
         const tidsForDay = [...daysCopy[dayI]];
         tidsForDay.splice(toIndex, 0, action.fromTask.id);
         daysCopy[dayI] = tidsForDay;
-        wasMutated = true;
+        mutatedDays.add(dayI);
       }
     });
-    if (!wasMutated) {
+    if (mutatedDays.size === 0) {
       return state;
     }
+
+    let tokens = state.unsectionedOrderTokens;
+    mutatedDays.forEach((day) => {
+      tokens = bumpUnsectionedOrderToken(tokens, day);
+    });
 
     return {
       ...state,
       days: {
         ...daysCopy,
       },
+      unsectionedOrderTokens: tokens,
     };
   }),
 

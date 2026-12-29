@@ -234,3 +234,17 @@ export const projectPlannerDayOrder = ({
 
   return template.filter((id): id is string => id !== undefined);
 };
+
+/** True when any section for this Tomorrow day still carries return hints. */
+export const hasSectionUnsectionedOrderHints = (
+  sections: readonly Section[] | undefined,
+  day: string,
+): boolean => {
+  const tomorrowContextId = getTomorrowPlanningContextId(day);
+  return (sections ?? []).some(
+    (section) =>
+      section.contextId === tomorrowContextId &&
+      section.contextType === WorkContextType.TAG &&
+      Object.keys(section.unsectionedOrderHints ?? {}).length > 0,
+  );
+};
