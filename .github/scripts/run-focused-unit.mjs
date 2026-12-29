@@ -78,6 +78,27 @@ export const GROUPS = [
       'src/app/root-store/meta/task-shared-meta-reducers/day-change-sync-race.integration.spec.ts',
     ],
   },
+  {
+    name: 'planner-day',
+    specs: [
+      'src/app/features/planner/planner-day/planner-day.component.spec.ts',
+      'src/app/features/planner/planner-task/planner-task.component.spec.ts',
+      'src/app/features/planner/planner-visible-order.util.spec.ts',
+    ],
+  },
+  {
+    name: 'planner-shared-reducer',
+    specs: [
+      'src/app/root-store/meta/task-shared-meta-reducers/planner-shared.reducer.spec.ts',
+    ],
+  },
+  {
+    name: 'today-repair',
+    specs: [
+      'src/app/features/work-context/store/today-tag-repair.selectors.spec.ts',
+      'src/app/features/tag/store/tag.effects.spec.ts',
+    ],
+  },
 ];
 
 const ANSI_RE = /\u001b\[[0-?]*[ -/]*[@-~]/g;
