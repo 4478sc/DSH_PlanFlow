@@ -10,9 +10,9 @@
   >
     <mat-icon>sort</mat-icon>
     <span>{{ T.F.TASK_VIEW.CUSTOMIZER.SORT | translate }}</span>
-    @if (customizerService.selectedSort().type) {
+    @if (customizerService().selectedSort().type) {
       <span class="current-value">
-        {{ customizerService.selectedSort().label | translate }}
+        {{ customizerService().selectedSort().label | translate }}
       </span>
     }
   </button>
@@ -24,9 +24,9 @@
   >
     <mat-icon>group_work</mat-icon>
     <span>{{ T.F.TASK_VIEW.CUSTOMIZER.GROUP_BY | translate }}</span>
-    @if (customizerService.selectedGroup().type) {
+    @if (customizerService().selectedGroup().type) {
       <span class="current-value">
-        {{ customizerService.selectedGroup().label | translate }}
+        {{ customizerService().selectedGroup().label | translate }}
       </span>
     }
   </button>
@@ -38,9 +38,9 @@
   >
     <mat-icon>filter_alt</mat-icon>
     <span>{{ T.F.TASK_VIEW.CUSTOMIZER.FILTER_BY | translate }}</span>
-    @if (customizerService.selectedFilter().type) {
+    @if (customizerService().selectedFilter().type) {
       <span class="current-value">
-        {{ customizerService.selectedFilter().label | translate }}
+        {{ customizerService().selectedFilter().label | translate }}
       </span>
     }
   </button>
@@ -48,7 +48,7 @@
   <mat-divider></mat-divider>
 
   <!-- Only when there is something to save; also while Views are off: saving one turns them on -->
-  @if (customizerService.isCustomized()) {
+  @if (!displayOptions() && customizerService().isCustomized()) {
     <button
       mat-menu-item
       (click)="saveAsView()"
@@ -73,16 +73,16 @@
   @for (opt of OPTIONS.sort.list; track opt.type) {
     <button
       mat-menu-item
-      (click)="customizerService.setSort(opt)"
-      [class.active]="customizerService.selectedSort().type === opt.type"
+      (click)="customizerService().setSort(opt)"
+      [class.active]="customizerService().selectedSort().type === opt.type"
     >
       <span class="menu-item-content">
         <span>{{ opt.label | translate }}</span>
-        @if (customizerService.selectedSort().type === opt.type) {
+        @if (customizerService().selectedSort().type === opt.type) {
           @if (opt.type) {
             <mat-icon class="check-icon">
               {{
-                customizerService.selectedSort().order === OPTIONS.sort.order.ASC
+                customizerService().selectedSort().order === OPTIONS.sort.order.ASC
                   ? 'arrow_downward'
                   : 'arrow_upward'
               }}
@@ -95,32 +95,32 @@
     </button>
   }
 
-  <mat-divider></mat-divider>
-
-  <button
-    mat-menu-item
-    (click)="customizerService.saveSort()"
-    [disabled]="customizerService.selectedSort().type === DEFAULT.sort.type"
-  >
-    <span class="menu-item-content">
-      <mat-icon class="check-icon">save</mat-icon>
-
-      <span>{{ T.F.TASK_VIEW.CUSTOMIZER.SAVE_SORT | translate }}</span>
-    </span>
-  </button>
+  @if (!displayOptions()) {
+    <mat-divider></mat-divider>
+    <button
+      mat-menu-item
+      (click)="workContextCustomizer.saveSort()"
+      [disabled]="workContextCustomizer.selectedSort().type === DEFAULT.sort.type"
+    >
+      <span class="menu-item-content">
+        <mat-icon class="check-icon">save</mat-icon>
+        <span>{{ T.F.TASK_VIEW.CUSTOMIZER.SAVE_SORT | translate }}</span>
+      </span>
+    </button>
+  }
 </mat-menu>
 
 <!-- Group submenu -->
 <mat-menu #groupMenu="matMenu">
-  @for (opt of customizerService.availableGroupOptions(); track opt.type) {
+  @for (opt of customizerService().availableGroupOptions(); track opt.type) {
     <button
       mat-menu-item
-      (click)="customizerService.setGroup(opt)"
-      [class.active]="customizerService.selectedGroup().type === opt.type"
+      (click)="customizerService().setGroup(opt)"
+      [class.active]="customizerService().selectedGroup().type === opt.type"
     >
       <span class="menu-item-content">
         <span>{{ opt.label | translate }}</span>
-        @if (customizerService.selectedGroup().type === opt.type) {
+        @if (customizerService().selectedGroup().type === opt.type) {
           <mat-icon class="check-icon">check</mat-icon>
         }
       </span>
@@ -133,11 +133,11 @@
   <button
     mat-menu-item
     (click)="onFilterSelect(DEFAULT.filter)"
-    [class.active]="!customizerService.selectedFilter().type"
+    [class.active]="!customizerService().selectedFilter().type"
   >
     <span class="menu-item-content">
       <span>{{ T.F.TASK_VIEW.CUSTOMIZER.FILTER_DEFAULT | translate }}</span>
-      @if (!customizerService.selectedFilter().type) {
+      @if (!customizerService().selectedFilter().type) {
         <mat-icon class="check-icon">check</mat-icon>
       }
     </span>
@@ -146,11 +146,13 @@
   <button
     mat-menu-item
     [matMenuTriggerFor]="filterTagMenu"
-    [class.active]="customizerService.selectedFilter().type === OPTIONS.filter.types.tag"
+    [class.active]="
+      customizerService().selectedFilter().type === OPTIONS.filter.types.tag
+    "
   >
     <span class="menu-item-content">
       <span>{{ T.F.TASK_VIEW.CUSTOMIZER.FILTER_TAG | translate }}</span>
-      @if (customizerService.selectedFilter().type === OPTIONS.filter.types.tag) {
+      @if (customizerService().selectedFilter().type === OPTIONS.filter.types.tag) {
         <mat-icon class="check-icon">check</mat-icon>
       }
     </span>
@@ -160,12 +162,12 @@
     mat-menu-item
     [matMenuTriggerFor]="filterProjectMenu"
     [class.active]="
-      customizerService.selectedFilter().type === OPTIONS.filter.types.project
+      customizerService().selectedFilter().type === OPTIONS.filter.types.project
     "
   >
     <span class="menu-item-content">
       <span>{{ T.F.TASK_VIEW.CUSTOMIZER.FILTER_PROJECT | translate }}</span>
-      @if (customizerService.selectedFilter().type === OPTIONS.filter.types.project) {
+      @if (customizerService().selectedFilter().type === OPTIONS.filter.types.project) {
         <mat-icon class="check-icon">check</mat-icon>
       }
     </span>
@@ -175,13 +177,13 @@
     mat-menu-item
     [matMenuTriggerFor]="filterScheduledDateMenu"
     [class.active]="
-      customizerService.selectedFilter().type === OPTIONS.filter.types.scheduledDate
+      customizerService().selectedFilter().type === OPTIONS.filter.types.scheduledDate
     "
   >
     <span class="menu-item-content">
       <span>{{ T.F.TASK_VIEW.CUSTOMIZER.FILTER_SCHEDULED_DATE | translate }}</span>
       @if (
-        customizerService.selectedFilter().type === OPTIONS.filter.types.scheduledDate
+        customizerService().selectedFilter().type === OPTIONS.filter.types.scheduledDate
       ) {
         <mat-icon class="check-icon">check</mat-icon>
       }
@@ -192,12 +194,12 @@
     mat-menu-item
     [matMenuTriggerFor]="filterDeadlineMenu"
     [class.active]="
-      customizerService.selectedFilter().type === OPTIONS.filter.types.deadline
+      customizerService().selectedFilter().type === OPTIONS.filter.types.deadline
     "
   >
     <span class="menu-item-content">
       <span>{{ T.F.TASK_VIEW.CUSTOMIZER.FILTER_DEADLINE | translate }}</span>
-      @if (customizerService.selectedFilter().type === OPTIONS.filter.types.deadline) {
+      @if (customizerService().selectedFilter().type === OPTIONS.filter.types.deadline) {
         <mat-icon class="check-icon">check</mat-icon>
       }
     </span>
@@ -207,13 +209,13 @@
     mat-menu-item
     [matMenuTriggerFor]="filterEstimatedTimeMenu"
     [class.active]="
-      customizerService.selectedFilter().type === OPTIONS.filter.types.estimatedTime
+      customizerService().selectedFilter().type === OPTIONS.filter.types.estimatedTime
     "
   >
     <span class="menu-item-content">
       <span>{{ T.F.TASK_VIEW.CUSTOMIZER.FILTER_ESTIMATED_TIME | translate }}</span>
       @if (
-        customizerService.selectedFilter().type === OPTIONS.filter.types.estimatedTime
+        customizerService().selectedFilter().type === OPTIONS.filter.types.estimatedTime
       ) {
         <mat-icon class="check-icon">check</mat-icon>
       }
@@ -224,12 +226,12 @@
     mat-menu-item
     [matMenuTriggerFor]="filterTimeSpentMenu"
     [class.active]="
-      customizerService.selectedFilter().type === OPTIONS.filter.types.timeSpent
+      customizerService().selectedFilter().type === OPTIONS.filter.types.timeSpent
     "
   >
     <span class="menu-item-content">
       <span>{{ T.F.TASK_VIEW.CUSTOMIZER.FILTER_TIME_SPENT | translate }}</span>
-      @if (customizerService.selectedFilter().type === OPTIONS.filter.types.timeSpent) {
+      @if (customizerService().selectedFilter().type === OPTIONS.filter.types.timeSpent) {
         <mat-icon class="check-icon">check</mat-icon>
       }
     </span>
@@ -239,12 +241,12 @@
     mat-menu-item
     [matMenuTriggerFor]="filterPriorityMenu"
     [class.active]="
-      customizerService.selectedFilter().type === OPTIONS.filter.types.priority
+      customizerService().selectedFilter().type === OPTIONS.filter.types.priority
     "
   >
     <span class="menu-item-content">
       <span>{{ T.F.TASK_VIEW.CUSTOMIZER.FILTER_PRIORITY | translate }}</span>
-      @if (customizerService.selectedFilter().type === OPTIONS.filter.types.priority) {
+      @if (customizerService().selectedFilter().type === OPTIONS.filter.types.priority) {
         <mat-icon class="check-icon">check</mat-icon>
       }
     </span>
@@ -260,8 +262,8 @@
     <span class="menu-item-content">
       <span>{{ T.F.TASK_VIEW.CUSTOMIZER.FILTER_NOT_SPECIFIED | translate }}</span>
       @if (
-        customizerService.selectedFilter().type === OPTIONS.filter.types.tag &&
-        customizerService.selectedFilter().preset === FILTER_COMMON.NOT_SPECIFIED
+        customizerService().selectedFilter().type === OPTIONS.filter.types.tag &&
+        customizerService().selectedFilter().preset === FILTER_COMMON.NOT_SPECIFIED
       ) {
         <mat-icon class="check-icon">check</mat-icon>
       }
@@ -315,8 +317,8 @@
       <input
         matInput
         [ngModel]="
-          customizerService.selectedFilter().type === OPTIONS.filter.types.project
-            ? customizerService.selectedFilter().preset
+          customizerService().selectedFilter().type === OPTIONS.filter.types.project
+            ? customizerService().selectedFilter().preset
             : ''
         "
         (ngModelChange)="onFilterInputChange(OPTIONS.filter.types.project, $event)"
@@ -332,7 +334,7 @@
   <task-view-customizer-menu-item
     [type]="OPTIONS.filter.types.scheduledDate"
     [options]="PRESETS.schedule"
-    [selectedFilter]="customizerService.selectedFilter()"
+    [selectedFilter]="customizerService().selectedFilter()"
     (byClick)="onFilterWithValue($event)"
   />
 </mat-menu>
@@ -342,7 +344,7 @@
   <task-view-customizer-menu-item
     [type]="OPTIONS.filter.types.deadline"
     [options]="PRESETS.deadline"
-    [selectedFilter]="customizerService.selectedFilter()"
+    [selectedFilter]="customizerService().selectedFilter()"
     (byClick)="onFilterWithValue($event)"
   />
 </mat-menu>
@@ -352,7 +354,7 @@
   <task-view-customizer-menu-item
     [type]="OPTIONS.filter.types.estimatedTime"
     [options]="PRESETS.time"
-    [selectedFilter]="customizerService.selectedFilter()"
+    [selectedFilter]="customizerService().selectedFilter()"
     (byClick)="onFilterWithValue($event)"
   />
 </mat-menu>
@@ -362,7 +364,7 @@
   <task-view-customizer-menu-item
     [type]="OPTIONS.filter.types.timeSpent"
     [options]="PRESETS.time"
-    [selectedFilter]="customizerService.selectedFilter()"
+    [selectedFilter]="customizerService().selectedFilter()"
     (byClick)="onFilterWithValue($event)"
   />
 </mat-menu>
@@ -372,7 +374,7 @@
   <task-view-customizer-menu-item
     [type]="OPTIONS.filter.types.priority"
     [options]="PRESETS.priority"
-    [selectedFilter]="customizerService.selectedFilter()"
+    [selectedFilter]="customizerService().selectedFilter()"
     (byClick)="onFilterWithValue($event)"
   />
 </mat-menu>

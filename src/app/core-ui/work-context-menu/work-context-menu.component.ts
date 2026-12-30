@@ -6,6 +6,7 @@ import {
   OnInit,
   inject,
   Input,
+  input,
   viewChild,
 } from '@angular/core';
 import { WorkContextType } from '../../features/work-context/work-context.model';
@@ -52,6 +53,12 @@ import { Log } from '../../core/log';
 import { PlainspaceShareService } from '../../features/issue/providers/plainspace/plainspace-share.service';
 import { selectIsProjectSharedOnPlainspace } from '../../features/issue/store/issue-provider.selectors';
 import { DIALOG_AUTO_FOCUS_TYPING } from '../../util/dialog-auto-focus';
+import {
+  selectTomorrowPlanningTasksWithSubTasks,
+  selectTomorrowUnplannableTasks,
+} from '../../features/tomorrow-planning/tomorrow-planning.selectors';
+import { getTomorrowDateStr } from '../../features/tomorrow-planning/tomorrow-planning.util';
+import { selectTodayStr } from '../../root-store/app-state/app-state.selectors';
 
 @Component({
   selector: 'work-context-menu',
@@ -95,6 +102,8 @@ export class WorkContextMenuComponent implements OnInit, OnChanges {
   //  This input is used in a control flow expression (e.g. `@if` or `*ngIf`)
   //  and migrating would break narrowing currently.
   @Input() contextId!: string;
+  // A date, not a work-context entity: there is no Tomorrow project or tag.
+  readonly tomorrowDay = input<string>();
   T: typeof T = T;
   TODAY_TAG_ID: string = TODAY_TAG.id as string;
   isForProject: boolean = true;
@@ -117,7 +126,7 @@ export class WorkContextMenuComponent implements OnInit, OnChanges {
   // state has to follow the inputs. The streams are cold: nothing subscribes
   // until the menu opens.
   ngOnChanges(): void {
-    if (this.isForProject) {
+    if (this.tomorrowDay() === undefined && this.isForProject) {
       this.isArchived$ = this._projectService
         .getByIdLive$(this.contextId)
         .pipe(map((project) => !!project?.isArchived));
@@ -421,6 +430,8 @@ export class WorkContextMenuComponent implements OnInit, OnChanges {
   }
 
   addSection(): void {
+    const tomorrowDay = this.tomorrowDay();
+    if (tomorrowDay === '') return;
     this._matDialog
       .open(DialogPromptComponent, {
         autoFocus: DIALOG_AUTO_FOCUS_TYPING,
@@ -441,7 +452,10 @@ export class WorkContextMenuComponent implements OnInit, OnChanges {
       // MatDialog cleans up its own subscription when the dialog closes.
       .afterClosed()
       .subscribe((title: string) => {
-        if (title?.trim()) {
+        if (!title?.trim()) return;
+        if (tomorrowDay !== undefined) {
+          this._sectionService.addTomorrowSection(title, tomorrowDay);
+        } else {
           this._sectionService.addSection(
             title,
             this.contextId,
@@ -453,21 +467,43 @@ export class WorkContextMenuComponent implements OnInit, OnChanges {
 
   protected readonly INBOX_PROJECT = INBOX_PROJECT;
 
-  createTodayDaypartSections(): void {
-    if (this.isForProject || this.contextId !== TODAY_TAG.id) return;
-    this._sectionService.createTodayDaypartSections([
+  createDaypartSections(): void {
+    const tomorrowDay = this.tomorrowDay();
+    if (
+      tomorrowDay === '' ||
+      (tomorrowDay === undefined &&
+        (this.isForProject || this.contextId !== TODAY_TAG.id))
+    )
+      return;
+    const titles: [string, string, string] = [
       this._translateService.instant(T.MH.DAYPART_MORNING),
       this._translateService.instant(T.MH.DAYPART_AFTERNOON),
       this._translateService.instant(T.MH.DAYPART_EVENING),
-    ]);
+    ];
+    if (tomorrowDay) {
+      this._sectionService.createTomorrowDaypartSections(tomorrowDay, titles);
+    } else {
+      this._sectionService.createTodayDaypartSections(titles);
+    }
   }
 
   async shareTasksAsMarkdown(): Promise<void> {
-    const { status, markdown, contextTitle } =
-      await this._markdownService.getMarkdownForContext(
-        this.contextId,
-        this.isForProject,
-      );
+    const tomorrowDay = this.tomorrowDay();
+    if (
+      tomorrowDay !== undefined &&
+      tomorrowDay !== getTomorrowDateStr(this._store.selectSignal(selectTodayStr)())
+    )
+      return;
+    const { status, markdown, contextTitle } = tomorrowDay
+      ? this._markdownService.getMarkdownForTasks(
+          // Read synchronously before invoking native share (user activation).
+          this._store.selectSignal(selectTomorrowPlanningTasksWithSubTasks)(),
+          this._translateService.instant(T.G.TOMORROW),
+        )
+      : await this._markdownService.getMarkdownForContext(
+          this.contextId,
+          this.isForProject,
+        );
 
     if (status === 'empty' || !markdown) {
       this._snackService.open(T.GLOBAL_SNACK.NO_TASKS_TO_COPY);
@@ -510,6 +546,39 @@ export class WorkContextMenuComponent implements OnInit, OnChanges {
       type: 'ERROR',
     });
     this._setShareSupport('none');
+  }
+
+  async unplanAllTomorrowTasks(): Promise<void> {
+    const tomorrowDay = this.tomorrowDay();
+    if (!tomorrowDay) return;
+    const selection = this._store.selectSignal(selectTomorrowUnplannableTasks);
+    const initial = selection();
+    if (initial.day !== tomorrowDay) return;
+    if (!initial.taskIds.length) {
+      this._snackService.open(T.GLOBAL_SNACK.NO_TASKS_TO_UNPLAN);
+      return;
+    }
+    const confirmed = await firstValueFrom(
+      this._matDialog
+        .open(DialogConfirmComponent, {
+          data: { message: T.CONFIRM.UNPLAN_TOMORROW },
+        })
+        .afterClosed(),
+    );
+    // Re-read after confirmation: a task may have moved, or the day rolled over.
+    const { day, taskIds } = selection();
+    if (!confirmed || day !== tomorrowDay || this.tomorrowDay() !== tomorrowDay) return;
+    const confirmedIds = new Set(initial.taskIds);
+    const stillPlannedIds = taskIds.filter((id) => confirmedIds.has(id));
+    for (const id of stillPlannedIds) {
+      // Each task uses the existing unschedule op (also clears Planner and reminders).
+      this._store.dispatch(TaskSharedActions.unscheduleTask({ id, isSkipToast: true }));
+    }
+    this._snackService.open(
+      stillPlannedIds.length
+        ? T.GLOBAL_SNACK.UNPLANNED_TOMORROW_TASKS
+        : T.GLOBAL_SNACK.NO_TASKS_TO_UNPLAN,
+    );
   }
 
   async unplanAllTodayTasks(): Promise<void> {

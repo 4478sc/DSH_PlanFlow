@@ -6,7 +6,11 @@
   class="work-context-menu-panel"
 >
   <ng-template matMenuContent>
-    @if (isForProject ? contextId !== INBOX_PROJECT.id : contextId !== TODAY_TAG_ID) {
+    @let isTomorrow = tomorrowDay() !== undefined;
+    @if (
+      !isTomorrow &&
+      (isForProject ? contextId !== INBOX_PROJECT.id : contextId !== TODAY_TAG_ID)
+    ) {
       <button
         (click)="rename()"
         mat-menu-item
@@ -16,15 +20,17 @@
       </button>
     }
 
-    <button
-      [routerLink]="[base, contextId, 'history']"
-      mat-menu-item
-    >
-      <mat-icon>history</mat-icon>
-      <span class="text">{{ T.MH.HISTORY | translate }}</span>
-    </button>
+    @if (!isTomorrow) {
+      <button
+        [routerLink]="[base, contextId, 'history']"
+        mat-menu-item
+      >
+        <mat-icon>history</mat-icon>
+        <span class="text">{{ T.MH.HISTORY | translate }}</span>
+      </button>
+    }
 
-    @if (isForProject || contextId === TODAY_TAG_ID) {
+    @if (!isTomorrow && (isForProject || contextId === TODAY_TAG_ID)) {
       <button
         [routerLink]="[base, contextId, 'metrics']"
         mat-menu-item
@@ -34,9 +40,9 @@
       </button>
     }
 
-    @if (contextId === TODAY_TAG_ID) {
+    @if (isTomorrow || contextId === TODAY_TAG_ID) {
       <button
-        (click)="unplanAllTodayTasks()"
+        (click)="isTomorrow ? unplanAllTomorrowTasks() : unplanAllTodayTasks()"
         mat-menu-item
       >
         <mat-icon>event_busy</mat-icon>
@@ -60,6 +66,7 @@
     </button>
 
     @if (
+      !isTomorrow &&
       isForProject &&
       contextId !== INBOX_PROJECT.id &&
       !(isArchived$ | async) &&
@@ -74,7 +81,7 @@
       </button>
     }
 
-    @if (isForProject && (inviteUrl$ | async); as inviteUrl) {
+    @if (!isTomorrow && isForProject && (inviteUrl$ | async); as inviteUrl) {
       <button
         (click)="copyPlainspaceInviteUrl(inviteUrl)"
         mat-menu-item
@@ -84,7 +91,7 @@
       </button>
     }
 
-    @if (isForProject || contextId === TODAY_TAG_ID) {
+    @if (isTomorrow || isForProject || contextId === TODAY_TAG_ID) {
       <button
         (click)="addSection()"
         mat-menu-item
@@ -94,9 +101,9 @@
       </button>
     }
 
-    @if (!isForProject && contextId === TODAY_TAG_ID) {
+    @if (isTomorrow || (!isForProject && contextId === TODAY_TAG_ID)) {
       <button
-        (click)="createTodayDaypartSections()"
+        (click)="createDaypartSections()"
         mat-menu-item
       >
         <mat-icon>view_agenda</mat-icon>
@@ -104,15 +111,17 @@
       </button>
     }
 
-    <button
-      (click)="openSettings()"
-      mat-menu-item
-    >
-      <mat-icon>settings</mat-icon>
-      <span class="text">{{ T.MH.SETTINGS | translate }}</span>
-    </button>
+    @if (!isTomorrow) {
+      <button
+        (click)="openSettings()"
+        mat-menu-item
+      >
+        <mat-icon>settings</mat-icon>
+        <span class="text">{{ T.MH.SETTINGS | translate }}</span>
+      </button>
+    }
 
-    @if (!isForProject && contextId !== TODAY_TAG_ID) {
+    @if (!isTomorrow && !isForProject && contextId !== TODAY_TAG_ID) {
       <button
         (click)="deleteTag()"
         mat-menu-item
@@ -121,7 +130,7 @@
         <span class="text">{{ T.MH.DELETE_TAG | translate }}</span>
       </button>
     }
-    @if (isForProject && contextId !== INBOX_PROJECT.id) {
+    @if (!isTomorrow && isForProject && contextId !== INBOX_PROJECT.id) {
       @if (isArchived$ | async) {
         <button
           (click)="restoreProject()"

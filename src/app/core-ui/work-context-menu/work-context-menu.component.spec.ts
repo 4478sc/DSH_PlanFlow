@@ -4,7 +4,14 @@ import { provideRouter, Router } from '@angular/router';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { MatMenuTrigger } from '@angular/material/menu';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
-import { firstValueFrom, of } from 'rxjs';
+import { firstValueFrom, of, Subject } from 'rxjs';
+import {
+  selectTomorrowPlanningTasksWithSubTasks,
+  selectTomorrowUnplannableTasks,
+} from '../../features/tomorrow-planning/tomorrow-planning.selectors';
+import { selectTodayStr } from '../../root-store/app-state/app-state.selectors';
+import { TaskSharedActions } from '../../root-store/meta/task-shared.actions';
+import { TaskWithSubTasks } from '../../features/tasks/task.model';
 import { WorkContextMenuComponent } from './work-context-menu.component';
 import { WorkContextService } from '../../features/work-context/work-context.service';
 import { ProjectService } from '../../features/project/project.service';
@@ -34,12 +41,14 @@ import { T } from '../../t.const';
       #workContextMenu
       [contextId]="contextId()"
       [contextType]="contextType()"
+      [tomorrowDay]="tomorrowDay()"
     ></work-context-menu>
   `,
 })
 class HostComponent {
   readonly trigger = viewChild.required(MatMenuTrigger);
   readonly workContextMenu = viewChild.required(WorkContextMenuComponent);
+  readonly tomorrowDay = signal<string | undefined>(undefined);
   readonly contextId = signal('project-123');
   readonly contextType = signal(WorkContextType.PROJECT);
 }
@@ -58,6 +67,10 @@ describe('WorkContextMenuComponent', () => {
   let promptResult$: any;
   let isSharedOnPlainspace$: any;
   let router: Router;
+  let dispatch: jasmine.Spy;
+  const tomorrowTasks = [{ id: 'tomorrow-task' }] as TaskWithSubTasks[];
+  const tomorrowUnplannable = signal({ day: '2026-06-06', taskIds: ['tomorrow-task'] });
+  const formatMarkdown = jasmine.createSpy('getMarkdownForTasks');
   const logicalDoneOn = new Date(2026, 5, 5, 1, 0, 0).getTime();
 
   // The items render only into the open menu's overlay panel.
@@ -111,7 +124,11 @@ describe('WorkContextMenuComponent', () => {
       of({ id: 'tag-1', title: 'Demo tag' } as any),
     );
 
-    const mockShareService = jasmine.createSpyObj('ShareService', ['getShareSupport']);
+    const mockShareService = jasmine.createSpyObj('ShareService', [
+      'getShareSupport',
+      'shareText',
+    ]);
+    mockShareService.shareText.and.resolveTo('shared');
     mockShareService.getShareSupport.and.returnValue(Promise.resolve('none'));
 
     mockPlainspaceShareService = jasmine.createSpyObj('PlainspaceShareService', [
@@ -127,7 +144,22 @@ describe('WorkContextMenuComponent', () => {
 
     // Default: project not yet shared → the Collaborate action is visible.
     isSharedOnPlainspace$ = of(false);
-    const mockStore = jasmine.createSpyObj('Store', ['dispatch', 'select']);
+    const mockStore = jasmine.createSpyObj('Store', [
+      'dispatch',
+      'select',
+      'selectSignal',
+    ]);
+    dispatch = mockStore.dispatch;
+    tomorrowUnplannable.set({ day: '2026-06-06', taskIds: ['tomorrow-task'] });
+    formatMarkdown.calls.reset();
+    formatMarkdown.and.returnValue({ status: 'ok', markdown: '- [ ] Tomorrow task' });
+    mockStore.selectSignal.and.callFake((selector: unknown) => {
+      if (selector === selectTomorrowUnplannableTasks) return tomorrowUnplannable;
+      if (selector === selectTomorrowPlanningTasksWithSubTasks)
+        return signal(tomorrowTasks);
+      if (selector === selectTodayStr) return signal('2026-06-05');
+      return signal(undefined);
+    });
     mockStore.select.and.callFake(() => isSharedOnPlainspace$);
 
     mockMatDialog = jasmine.createSpyObj('MatDialog', ['open']);
@@ -156,7 +188,10 @@ describe('WorkContextMenuComponent', () => {
         { provide: SnackService, useValue: { open: () => {} } },
         { provide: MatDialog, useValue: mockMatDialog },
         { provide: TagService, useValue: mockTagService },
-        { provide: WorkContextMarkdownService, useValue: {} },
+        {
+          provide: WorkContextMarkdownService,
+          useValue: { getMarkdownForTasks: formatMarkdown },
+        },
         { provide: ShareService, useValue: mockShareService },
         { provide: Store, useValue: mockStore },
         {
@@ -183,6 +218,60 @@ describe('WorkContextMenuComponent', () => {
     spyOn(router, 'navigateByUrl').and.returnValue(Promise.resolve(true));
   });
 
+  describe('Tomorrow menu', () => {
+    beforeEach(() => host.tomorrowDay.set('2026-06-06'));
+
+    it('exposes only date-appropriate actions and writes sections for that date', () => {
+      openMenu();
+      const service = TestBed.inject(SectionService);
+      const add = spyOn(service, 'addTomorrowSection');
+      const template = spyOn(service, 'createTomorrowDaypartSections');
+      expect(menuButtonByIcon('history')).toBeNull();
+      expect(menuButtonByIcon('donut_large')).toBeNull();
+      expect(menuButtonByIcon('settings')).toBeNull();
+      expect(menuButtonByIcon('event_busy')).not.toBeNull();
+      expect(mockProjectService.getByIdLive$).not.toHaveBeenCalled();
+      menuButtonByIcon('view_agenda')!.click();
+      expect(template).toHaveBeenCalledWith('2026-06-06', jasmine.any(Array));
+      openMenu();
+      promptResult$ = of('Test section');
+      menuButtonByIcon('list')!.click();
+      expect(add).toHaveBeenCalledWith('Test section', '2026-06-06');
+    });
+
+    it('exports the Tomorrow selector, not the retained project/tag context', async () => {
+      fixture.detectChanges();
+      await component.shareTasksAsMarkdown();
+      expect(formatMarkdown).toHaveBeenCalledWith(tomorrowTasks, T.G.TOMORROW);
+      expect(mockTagService.getTagById$).not.toHaveBeenCalled();
+    });
+
+    it('unplans only the confirmed tasks still on Tomorrow', async () => {
+      fixture.detectChanges();
+      tomorrowUnplannable.set({ day: '2026-06-06', taskIds: ['kept', 'moved-to-today'] });
+      const result = new Subject<boolean>();
+      confirmResult$ = result;
+      const request = component.unplanAllTomorrowTasks();
+      tomorrowUnplannable.set({ day: '2026-06-06', taskIds: ['kept', 'new'] });
+      result.next(true);
+      await request;
+      expect(dispatch).toHaveBeenCalledOnceWith(
+        TaskSharedActions.unscheduleTask({ id: 'kept', isSkipToast: true }),
+      );
+    });
+
+    it('does not apply an open confirmation after the logical date changes', async () => {
+      fixture.detectChanges();
+      const result = new Subject<boolean>();
+      confirmResult$ = result;
+      const request = component.unplanAllTomorrowTasks();
+      tomorrowUnplannable.set({ day: '2026-06-07', taskIds: ['next-day-task'] });
+      result.next(true);
+      await request;
+      expect(dispatch).not.toHaveBeenCalled();
+    });
+  });
+
   describe('Today daypart sections', () => {
     it('offers the template only in Today and invokes its service', () => {
       host.contextId.set(TODAY_TAG.id);
@@ -204,7 +293,7 @@ describe('WorkContextMenuComponent', () => {
       openMenu();
       const create = spyOn(TestBed.inject(SectionService), 'createTodayDaypartSections');
       expect(menuButtonByIcon('view_agenda')).toBeNull();
-      component.createTodayDaypartSections();
+      component.createDaypartSections();
       expect(create).not.toHaveBeenCalled();
     });
   });
