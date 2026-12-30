@@ -34,6 +34,8 @@ export class TaskHoverControlsComponent {
   isSelected = input.required<boolean>();
   isShowAddToToday = input.required<boolean>();
   isShowRemoveFromToday = input.required<boolean>();
+  /** Tomorrow planning view hides start/pause without touching a running timer. */
+  isTimerHidden = input(false);
 
   readonly isTimeTrackingEnabled = computed(() => {
     return this._configService.appFeatures().isTimeTrackingEnabled;

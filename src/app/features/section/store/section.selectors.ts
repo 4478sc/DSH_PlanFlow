@@ -7,6 +7,16 @@ export const selectSectionFeatureState =
 
 export const selectAllSections = createSelector(selectSectionFeatureState, selectAll);
 
+/**
+ * Safe variant for selectors that run before the section slice is present
+ * (cold start, tests, partial state). Normal store reads still see the same
+ * ordered section array.
+ */
+export const selectAllSectionsOrEmpty = createSelector(
+  selectSectionFeatureState,
+  (state): Section[] => (state ? selectAll(state) : []),
+);
+
 export const selectSectionById = createSelector(
   selectSectionFeatureState,
   (state: SectionState, props: { id: string }): Section | undefined => {

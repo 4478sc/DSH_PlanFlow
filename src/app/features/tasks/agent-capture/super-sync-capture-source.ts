@@ -107,7 +107,12 @@ export const createSuperSyncCaptureSource = (
     createTask: (capture) => {
       const active = currentRun('createTask');
       deps.dispatch(
-        addInboxTaskAction(capture, active.defaultEstimate, active.defaultRemindOption),
+        addInboxTaskAction(
+          capture,
+          active.defaultEstimate,
+          active.defaultRemindOption,
+          active.todayStr,
+        ),
       );
       const repeatAction = addRepeatCfgAction(capture, active);
       if (repeatAction) deps.dispatch(repeatAction);
@@ -240,6 +245,7 @@ export const addInboxTaskAction = (
   capture: AgentCapture,
   defaultEstimate: number,
   defaultRemindOption: TaskReminderOptionId,
+  today?: string,
 ): ReturnType<typeof TaskSharedActions.addTask> => {
   const task = capture.task as NonNullable<AgentCapture['task']>;
   return TaskSharedActions.addTask({
@@ -271,6 +277,7 @@ export const addInboxTaskAction = (
     isAddToBacklog: false,
     isAddToBottom: true,
     isIgnoreShortSyntax: true,
+    ...(today ? { today } : {}),
   });
 };
 

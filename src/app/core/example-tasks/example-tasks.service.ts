@@ -14,6 +14,7 @@ import { WorkContextType } from '../../features/work-context/work-context.model'
 import { INBOX_PROJECT } from '../../features/project/project.const';
 import { TaskSharedActions } from '../../root-store/meta/task-shared.actions';
 import { SyncTriggerService } from '../../imex/sync/sync-trigger.service';
+import { DateService } from '../date/date.service';
 
 interface ExampleTaskDef {
   titleKey: string;
@@ -41,6 +42,7 @@ export class ExampleTasksService {
   private _syncTriggerService = inject(SyncTriggerService);
   private _translateService = inject(TranslateService);
   private _taskService = inject(TaskService);
+  private _dateService = inject(DateService);
 
   constructor() {
     if (localStorage.getItem(LS.EXAMPLE_TASKS_CREATED)) {
@@ -90,6 +92,7 @@ export class ExampleTasksService {
             TaskSharedActions.addTask({
               task,
               ...TASK_CONTEXT,
+              today: this._dateService.todayStr(),
               isExampleTask: true,
             }),
           );

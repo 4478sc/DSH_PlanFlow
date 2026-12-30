@@ -1,6 +1,9 @@
 import { Action, ActionReducer } from '@ngrx/store';
 import { Project, ProjectState } from '../../features/project/project.model';
-import { SectionState } from '../../features/section/section.model';
+import {
+  SectionState,
+  SectionUnsectionedOrderHint,
+} from '../../features/section/section.model';
 import {
   addSection,
   addTaskToSection,
@@ -15,6 +18,7 @@ import { TaskState } from '../../features/tasks/task.model';
 import { RootState } from '../../root-store/root-state';
 import { sectionSharedMetaReducer } from '../../root-store/meta/task-shared-meta-reducers/section-shared.reducer';
 import { WorkContextType } from '../../features/work-context/work-context.model';
+import { getTomorrowPlanningContextId } from '../../features/section/section-daypart.util';
 import { extractActionPayload, Operation } from '../core/operation.types';
 import { PersistentAction } from '../core/persistent-action.interface';
 import {
@@ -295,5 +299,100 @@ describe('section list writes of different tasks (#10969)', () => {
       expect(areCommutingSectionOperations(toOp(move), toOp(action))).toBe(false);
       expect(areCommutingSectionOperations(toOp(action), toOp(move))).toBe(false);
     });
+  });
+});
+
+describe('Tomorrow section return hints in SECTION replay', () => {
+  const DAY = '2026-12-21';
+  const TOMORROW_CONTEXT = getTomorrowPlanningContextId(DAY);
+  const HINT = {
+    afterTaskId: null,
+    visibleTaskIds: ['x'],
+    baseDayIds: [],
+    createdAt: 1,
+  };
+  const futureSection = (taskId: string): SectionState => ({
+    ids: ['s1'],
+    entities: {
+      s1: {
+        id: 's1',
+        contextId: TOMORROW_CONTEXT,
+        contextType: WorkContextType.TAG,
+        title: 'Tomorrow section',
+        taskIds: [taskId],
+      },
+    },
+  });
+  const futureAction = (
+    taskId: string,
+    hint?: SectionUnsectionedOrderHint,
+  ): PersistentAction =>
+    removeTaskFromSection({
+      sectionId: 's1',
+      taskId,
+      workContextId: TOMORROW_CONTEXT,
+      workContextType: WorkContextType.TAG,
+      workContextAfterTaskId: null,
+      ...(hint ? { unsectionedOrderHint: hint } : {}),
+    }) as PersistentAction;
+
+  it('replays a new-payload removal when the Tomorrow work-context entity is absent', () => {
+    const projection = projectSectionReplayAgainstState(toOp(futureAction('x', HINT)), {
+      section: futureSection('x'),
+      project: { ids: [], entities: {} } as unknown as ProjectState,
+      tag: { ids: [], entities: {} } as unknown as TagState,
+    });
+
+    expect(projection.kind).toBe('replay');
+    if (projection.kind !== 'replay') return;
+    expect(extractActionPayload(projection.operation.payload)).toEqual(
+      jasmine.objectContaining({
+        sectionId: 's1',
+        taskId: 'x',
+        unsectionedOrderHint: HINT,
+      }),
+    );
+  });
+
+  it('keeps the old missing-context fail-closed behavior when no hint is present', () => {
+    const projection = projectSectionReplayAgainstState(toOp(futureAction('x')), {
+      section: futureSection('x'),
+      project: { ids: [], entities: {} } as unknown as ProjectState,
+      tag: { ids: [], entities: {} } as unknown as TagState,
+    });
+
+    expect(projection.kind).toBe('blocked');
+  });
+
+  it('treats same-anchor hints as commuting and cross-anchored hints as a stop', () => {
+    const sameAnchorA = toOp(
+      futureAction('x', {
+        afterTaskId: null,
+        visibleTaskIds: ['x'],
+        baseDayIds: [],
+        createdAt: 1,
+      }),
+    );
+    const sameAnchorB = toOp(
+      futureAction('y', {
+        afterTaskId: null,
+        visibleTaskIds: ['y'],
+        baseDayIds: [],
+        createdAt: 2,
+      }),
+    );
+    expect(areCommutingSectionOperations(sameAnchorA, sameAnchorB)).toBe(true);
+    expect(areCommutingSectionOperations(sameAnchorB, sameAnchorA)).toBe(true);
+
+    const anchoredOnOther = toOp(
+      futureAction('x', {
+        afterTaskId: 'y',
+        visibleTaskIds: ['y', 'x'],
+        baseDayIds: [],
+        createdAt: 1,
+      }),
+    );
+    expect(areCommutingSectionOperations(anchoredOnOther, sameAnchorB)).toBe(false);
+    expect(areCommutingSectionOperations(sameAnchorB, anchoredOnOther)).toBe(false);
   });
 });

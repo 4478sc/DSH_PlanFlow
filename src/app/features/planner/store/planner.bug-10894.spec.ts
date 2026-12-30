@@ -89,6 +89,7 @@ describe('Planner Selectors - #10894 parent and sub task double-count', () => {
     const result = selector.projector(
       new Map(tasks.map((t) => [t.id, t])),
       plannerState(days),
+      [],
       defaultScheduleConfig,
       0,
     );

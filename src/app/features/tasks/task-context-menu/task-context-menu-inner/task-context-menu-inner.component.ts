@@ -104,6 +104,8 @@ import { IssueSyncStateService } from '../../../issue/two-way-sync/issue-sync-st
 import { PlainspaceHandoffService } from '../../../issue/providers/plainspace/plainspace-handoff.service';
 import { PlainspaceMember } from '../../../issue/providers/plainspace/plainspace-api.service';
 import { DIALOG_AUTO_FOCUS_TYPING } from '../../../../util/dialog-auto-focus';
+import { TomorrowPlanningViewService } from '../../../tomorrow-planning/tomorrow-planning-view.service';
+import { isTaskCompletionAllowed } from '../../../tomorrow-planning/tomorrow-planning.util';
 
 @Component({
   selector: 'task-context-menu-inner',
@@ -138,6 +140,7 @@ export class TaskContextMenuInnerComponent implements AfterViewInit, OnDestroy {
   private readonly _globalConfigService = inject(GlobalConfigService);
   private readonly _issueSyncState = inject(IssueSyncStateService);
   private readonly _plainspaceHandoff = inject(PlainspaceHandoffService);
+  readonly tomorrowPlanningView = inject(TomorrowPlanningViewService);
   private readonly _store = inject(Store);
   private readonly _dateAdapter = inject(DateAdapter);
   private readonly _tagService = inject(TagService);
@@ -488,6 +491,7 @@ export class TaskContextMenuInnerComponent implements AfterViewInit, OnDestroy {
   }
 
   goToFocusMode(): void {
+    if (this.tomorrowPlanningView.isActive()) return;
     if (this._focusModeService.tryStartSessionForTask(this.task)) {
       return;
     }
@@ -584,10 +588,12 @@ export class TaskContextMenuInnerComponent implements AfterViewInit, OnDestroy {
   }
 
   startTask(): void {
+    if (this.tomorrowPlanningView.isActive()) return;
     this._taskService.setCurrentId(this.task.id);
   }
 
   pauseTask(): void {
+    if (this.tomorrowPlanningView.isActive()) return;
     this._taskService.pauseCurrent();
   }
 
@@ -660,16 +666,26 @@ export class TaskContextMenuInnerComponent implements AfterViewInit, OnDestroy {
     this.toggleTaskDone();
   }
 
+  private _canCompleteTask(): boolean {
+    return isTaskCompletionAllowed(
+      this.tomorrowPlanningView.isActive(),
+      this._taskService.currentTaskId() === this.task.id ||
+        this._taskService.trackedTaskIds().includes(this.task.id),
+    );
+  }
+
   toggleTaskDone(): void {
     if (this.task.isDone) {
       this._taskService.setUnDone(this.task.id);
     } else {
+      if (!this._canCompleteTask()) return;
       this._taskService.setDone(this.task.id);
     }
   }
 
   // Finishing as won't do still marks the task done; only the reason differs.
   setWontDo(): void {
+    if (!this._canCompleteTask()) return;
     this._taskService.update(this.task.id, getWontDoChanges(Date.now()));
   }
 
@@ -789,12 +805,16 @@ export class TaskContextMenuInnerComponent implements AfterViewInit, OnDestroy {
   quickAccessBtnClick(item: number): void {
     const tDate = new Date();
     tDate.setMinutes(0, 0, 0);
+    // Tuesday (and any "tomorrow") must follow the logical day, matching the
+    // Tomorrow planning view even when the user starts their day after midnight.
+    const logicalToday = new Date(this._dateService.getLogicalTodayDate());
+    logicalToday.setMinutes(0, 0, 0);
     switch (item) {
       case 1:
         this._schedule(tDate);
         break;
       case 2:
-        const tomorrow = tDate;
+        const tomorrow = logicalToday;
         tomorrow.setDate(tomorrow.getDate() + 1);
         this._schedule(tomorrow);
         break;

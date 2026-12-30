@@ -121,6 +121,9 @@ export class MagicNavConfigService {
   private readonly isSearchEnabled = computed(
     () => this._configService.appFeatures().isSearchEnabled,
   );
+  private readonly isTomorrowPlanningEnabled = computed(
+    () => !!this._configService.misc()?.isTomorrowPlanningEnabled,
+  );
   readonly areInitialTreesReady = computed(() => {
     const visibleProjects = this._visibleProjects();
     const tags = this._tags();
@@ -399,6 +402,16 @@ export class MagicNavConfigService {
         workContext: mainContext,
         workContextType: WorkContextType.TAG,
         defaultIcon: 'today',
+      });
+    }
+
+    if (this.isTomorrowPlanningEnabled()) {
+      items.push({
+        type: 'route',
+        id: 'tomorrow',
+        label: T.G.TOMORROW,
+        icon: NAV_SECTION_ICON.TOMORROW,
+        route: '/tomorrow',
       });
     }
 

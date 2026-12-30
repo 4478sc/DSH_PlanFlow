@@ -1,6 +1,7 @@
 import { WorkContextType } from '../work-context/work-context.model';
 import { TODAY_TAG } from '../tag/tag.const';
 import { Section } from './section.model';
+import { isTomorrowPlanningContextId } from './section-daypart.util';
 
 export const MAX_SECTION_TITLE_LENGTH = 200;
 
@@ -24,7 +25,8 @@ export const isValidSectionContext = (
   contextType: WorkContextType,
 ): boolean =>
   contextType === WorkContextType.PROJECT ||
-  (contextType === WorkContextType.TAG && contextId === TODAY_TAG.id);
+  (contextType === WorkContextType.TAG &&
+    (contextId === TODAY_TAG.id || isTomorrowPlanningContextId(contextId)));
 
 /**
  * Splits a context's main-list tasks by section the way the work view renders

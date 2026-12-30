@@ -22,6 +22,7 @@ import { TaskService } from '../tasks/task.service';
 import { DEFAULT_TASK } from '../tasks/task.model';
 import { WorkContextType } from '../work-context/work-context.model';
 import { TODAY_TAG } from '../tag/tag.const';
+import { DateService } from '../../core/date/date.service';
 
 describe('AndroidCaptureImportService', () => {
   const id = '7DCC80FA-577A-4D99-B16E-15D4B8787B62';
@@ -53,6 +54,7 @@ describe('AndroidCaptureImportService', () => {
         },
         provideMockStore({ selectors: [{ selector: selectTaskEntities, value: {} }] }),
         { provide: TaskService, useValue: taskService },
+        { provide: DateService, useValue: { todayStr: () => '2026-10-15' } },
         {
           provide: DataInitStateService,
           useValue: { isAllDataLoadedInitially$: loaded },

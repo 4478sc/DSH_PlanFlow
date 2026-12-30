@@ -1,6 +1,6 @@
 import { createAction } from '@ngrx/store';
 import { Update } from '@ngrx/entity';
-import { Section } from '../section.model';
+import { Section, SectionUnsectionedOrderHint } from '../section.model';
 import { PersistentActionMeta } from '../../../op-log/core/persistent-action.interface';
 import { OpType } from '../../../op-log/core/operation.types';
 import { WorkContextType } from '../../work-context/work-context.model';
@@ -117,6 +117,12 @@ export const removeTaskFromSection = createAction(
     workContextId: string;
     workContextType: WorkContextType;
     workContextAfterTaskId: string | null;
+    /**
+     * Optional Tomorrow-only return-position hint. Old operations omit it and
+     * therefore keep their exact previous semantics; only a new payload writes
+     * the hint onto the source section.
+     */
+    unsectionedOrderHint?: SectionUnsectionedOrderHint;
   }) => ({
     ...payload,
     meta: {

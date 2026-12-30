@@ -79,6 +79,7 @@ describe('Planner Selectors - #11212 timed task also listed in planner day', () 
     const [day] = selector.projector(
       new Map([[task.id, task]]),
       plannerState,
+      [],
       { isWorkStartEndEnabled: false } as never,
       0,
     );
@@ -93,6 +94,8 @@ describe('Planner Selectors - #11212 timed task also listed in planner day', () 
     const map = fromSelectors.selectPlannerDayMap.projector(
       new Map([[task.id, task]]),
       plannerState,
+      [],
+      [],
     );
 
     expect(map[futureDay]).toEqual([]);

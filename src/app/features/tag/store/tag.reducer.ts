@@ -68,7 +68,7 @@ export const selectAllTagsWithoutMyDay = createSelector(
 export const selectTodayTagTaskIds = createSelector(
   selectTagFeatureState,
   (state: TagState): string[] => {
-    return state.entities[TODAY_TAG.id]!.taskIds as string[];
+    return (state?.entities?.[TODAY_TAG.id]?.taskIds as string[] | undefined) ?? [];
   },
 );
 

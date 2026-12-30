@@ -17,6 +17,14 @@ import { DateAdapter } from '@angular/material/core';
 import { TaskMultiSelectService } from '../../tasks/task-multi-select.service';
 import { DEFAULT_GLOBAL_CONFIG } from '../../config/default-global-config.const';
 import { PlannerActions } from '../store/planner.actions';
+import { PlannerState } from '../store/planner.reducer';
+import { selectPlannerState } from '../store/planner.selectors';
+import { Section } from '../../section/section.model';
+import { selectAllSectionsOrEmpty } from '../../section/store/section.selectors';
+import { TaskState } from '../../tasks/task.model';
+import { initialTaskState } from '../../tasks/store/task.reducer';
+import { selectTaskFeatureState } from '../../tasks/store/task.selectors';
+import { selectTodayTagTaskIds } from '../../tag/store/tag.reducer';
 import {
   moveTaskDownInTodayList,
   moveTaskToBottomInTodayList,
@@ -39,6 +47,10 @@ describe('PlannerTaskComponent', () => {
   let currentTaskId: WritableSignal<string | null>;
   let taskServiceMock: { toggleDoneWithAnimation: jasmine.Spy };
   let storeMock: jasmine.SpyObj<Store>;
+  let plannerStateSignal: WritableSignal<PlannerState>;
+  let taskStateSignal: WritableSignal<TaskState>;
+  let sectionsSignal: WritableSignal<Section[]>;
+  let todayTagTaskIdsSignal: WritableSignal<string[]>;
   let matDialogMock: jasmine.SpyObj<MatDialog>;
   let config: typeof DEFAULT_GLOBAL_CONFIG;
   let logicalToday: Date;
@@ -91,7 +103,21 @@ describe('PlannerTaskComponent', () => {
     config = DEFAULT_GLOBAL_CONFIG;
     logicalToday = new Date(2026, 8, 12);
     firstDayOfWeek = 1;
-    storeMock = jasmine.createSpyObj('Store', ['dispatch']);
+    plannerStateSignal = signal<PlannerState>({
+      days: {},
+      addPlannedTasksDialogLastShown: undefined,
+    });
+    taskStateSignal = signal<TaskState>({ ...initialTaskState });
+    sectionsSignal = signal<Section[]>([]);
+    todayTagTaskIdsSignal = signal<string[]>([]);
+    storeMock = jasmine.createSpyObj('Store', ['dispatch', 'selectSignal']);
+    storeMock.selectSignal.and.callFake(((selector: unknown) => {
+      if (selector === selectPlannerState) return plannerStateSignal;
+      if (selector === selectTaskFeatureState) return taskStateSignal;
+      if (selector === selectAllSectionsOrEmpty) return sectionsSignal;
+      if (selector === selectTodayTagTaskIds) return todayTagTaskIdsSignal;
+      return signal(undefined);
+    }) as never);
     matDialogMock = jasmine.createSpyObj('MatDialog', ['open']);
     multiSelectMock = {
       selectedIds: signal(new Set<string>()),
@@ -781,6 +807,59 @@ describe('PlannerTaskComponent', () => {
         scope.remove();
       });
     }
+
+    it('uses visible Planner order and upserts for a non-Today all-day move', () => {
+      const day = '2026-09-13';
+      plannerStateSignal.set({
+        days: { [day]: ['first', 't1', 'last'] },
+        addPlannedTasksDialogLastShown: undefined,
+      });
+      taskStateSignal.set({
+        ...initialTaskState,
+        ids: ['first', 't1', 'last'],
+        entities: {
+          first: makeTask({ id: 'first', dueDay: day }),
+          t1: makeTask({ id: 't1', dueDay: day }),
+          last: makeTask({ id: 'last', dueDay: day }),
+        },
+      });
+      const scope = document.createElement('planner-day');
+      scope.setAttribute('data-planner-selection-scope', day);
+      const normal = document.createElement('div');
+      normal.className = 'normal-tasks';
+      scope.appendChild(normal);
+      document.body.appendChild(scope);
+      const first = document.createElement('planner-task');
+      first.setAttribute('data-task-id', 'first');
+      first.setAttribute('data-task-selectable', 'true');
+      normal.appendChild(first);
+      const { component } = create(makeTask(), true, day);
+      const middle = document.createElement('planner-task');
+      middle.setAttribute('data-task-id', 't1');
+      middle.setAttribute('data-task-selectable', 'true');
+      normal.appendChild(middle);
+      (
+        component as unknown as { _elementRef: { nativeElement: HTMLElement } }
+      )._elementRef.nativeElement = middle;
+      const last = document.createElement('planner-task');
+      last.setAttribute('data-task-id', 'last');
+      last.setAttribute('data-task-selectable', 'true');
+      normal.appendChild(last);
+
+      (
+        component as unknown as {
+          _reorderAllDay: (direction: 'up' | 'down' | 'top' | 'bottom') => void;
+        }
+      )._reorderAllDay('up');
+
+      expect(storeMock.dispatch).toHaveBeenCalledOnceWith(
+        PlannerActions.upsertPlannerDay({
+          day,
+          taskIds: ['t1', 'first', 'last'],
+        }),
+      );
+      scope.remove();
+    });
   });
 
   describe('touch selection', () => {

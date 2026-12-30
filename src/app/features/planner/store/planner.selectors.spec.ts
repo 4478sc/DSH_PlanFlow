@@ -10,6 +10,8 @@ import { TASK_FEATURE_NAME } from '../../tasks/store/task.reducer';
 import { PROJECT_FEATURE_NAME } from '../../project/store/project.reducer';
 import { appStateFeatureKey } from '../../../root-store/app-state/app-state.reducer';
 import { getDbDateStr } from '../../../util/get-db-date-str';
+import { WorkContextType } from '../../work-context/work-context.model';
+import { getTomorrowPlanningContextId } from '../../section/section-daypart.util';
 import {
   DEFAULT_TASK_REPEAT_CFG,
   TaskRepeatCfg,
@@ -372,7 +374,13 @@ describe('Planner Selectors - selectPlannerDays', () => {
   it('should return a PlannerDay for each day date', () => {
     const tasks = createTasksMapFromTasksArray([]);
     const selector = createPlannerDaysSelector([today]);
-    const result = selector.projector(tasks, emptyPlannerState, defaultScheduleConfig, 0);
+    const result = selector.projector(
+      tasks,
+      emptyPlannerState,
+      [],
+      defaultScheduleConfig,
+      0,
+    );
 
     expect(result.length).toBe(1);
     expect(result[0].dayDate).toBe(today);
@@ -389,7 +397,7 @@ describe('Planner Selectors - selectPlannerDays', () => {
 
     const selector = fromSelectors.selectPlannerDays([tomorrow], [], [], [], [], today);
     const tasks = createTasksMapFromTasksArray([task]);
-    const result = selector.projector(tasks, plannerState, defaultScheduleConfig, 0);
+    const result = selector.projector(tasks, plannerState, [], defaultScheduleConfig, 0);
 
     expect(result[0].tasks.length).toBe(1);
     expect(result[0].tasks[0].id).toBe('t1');
@@ -401,7 +409,13 @@ describe('Planner Selectors - selectPlannerDays', () => {
     // Pass t1 as a todayListTaskId (unplanned since allPlannedTasks is empty)
     const selector = fromSelectors.selectPlannerDays([today], [], ['t1'], [], [], today);
     const tasks = createTasksMapFromTasksArray([task]);
-    const result = selector.projector(tasks, emptyPlannerState, defaultScheduleConfig, 0);
+    const result = selector.projector(
+      tasks,
+      emptyPlannerState,
+      [],
+      defaultScheduleConfig,
+      0,
+    );
 
     expect(result[0].tasks.length).toBe(1);
     expect(result[0].tasks[0].id).toBe('t1');
@@ -418,7 +432,7 @@ describe('Planner Selectors - selectPlannerDays', () => {
     };
     const selector = createPlannerDaysSelector([today]);
     const tasks = createTasksMapFromTasksArray([]);
-    const result = selector.projector(tasks, emptyPlannerState, scheduleConfig, 0);
+    const result = selector.projector(tasks, emptyPlannerState, [], scheduleConfig, 0);
 
     // 8 hours = 28800000 ms
     expect(result[0].availableHours).toBe(28800000);
@@ -428,7 +442,13 @@ describe('Planner Selectors - selectPlannerDays', () => {
   it('should not set availableHours when schedule is disabled', () => {
     const selector = createPlannerDaysSelector([today]);
     const tasks = createTasksMapFromTasksArray([]);
-    const result = selector.projector(tasks, emptyPlannerState, defaultScheduleConfig, 0);
+    const result = selector.projector(
+      tasks,
+      emptyPlannerState,
+      [],
+      defaultScheduleConfig,
+      0,
+    );
 
     expect(result[0].availableHours).toBeUndefined();
     expect(result[0].progressPercentage).toBeUndefined();
@@ -447,7 +467,7 @@ describe('Planner Selectors - selectPlannerDays', () => {
       '2026-07-25',
     );
     const tasks = createTasksMapFromTasksArray([task]);
-    const result = selector.projector(tasks, plannerState, defaultScheduleConfig, 0);
+    const result = selector.projector(tasks, plannerState, [], defaultScheduleConfig, 0);
 
     expect(result.map((day) => day.dayDate)).toEqual(['2026-07-25', '2026-07-26']);
   });
@@ -460,7 +480,7 @@ describe('Planner Selectors - selectPlannerDays', () => {
 
     const selector = createPlannerDaysSelector([today]);
     const tasks = createTasksMapFromTasksArray([]);
-    const result = selector.projector(tasks, plannerState, defaultScheduleConfig, 0);
+    const result = selector.projector(tasks, plannerState, [], defaultScheduleConfig, 0);
 
     expect(result[0].tasks.length).toBe(0);
   });
@@ -500,7 +520,7 @@ describe('Planner Selectors - selectPlannerDays', () => {
       today,
     );
     const tasks = createTasksMapFromTasksArray([]);
-    const result = selector.projector(tasks, emptyPlannerState, scheduleConfig, 0);
+    const result = selector.projector(tasks, emptyPlannerState, [], scheduleConfig, 0);
 
     // timeEstimate should include the timed event duration (7200000 ms = 2 hours)
     expect(result[0].timeEstimate).toBe(7200000);
@@ -546,7 +566,7 @@ describe('Planner Selectors - selectPlannerDays', () => {
       today,
     );
     const tasks = createTasksMapFromTasksArray([]);
-    const result = selector.projector(tasks, emptyPlannerState, scheduleConfig, 0);
+    const result = selector.projector(tasks, emptyPlannerState, [], scheduleConfig, 0);
 
     // timeEstimate should NOT include all-day events (they use raw 24h duration)
     // so it should be 0 when there are no timed events
@@ -587,7 +607,7 @@ describe('Planner Selectors - selectPlannerDays', () => {
       today,
     );
     const tasks = createTasksMapFromTasksArray([]);
-    const result = selector.projector(tasks, emptyPlannerState, scheduleConfig, 0);
+    const result = selector.projector(tasks, emptyPlannerState, [], scheduleConfig, 0);
 
     expect(result[0].timeEstimate).toBe(0);
     expect(result[0].progressPercentage).toBe(0);
@@ -641,7 +661,7 @@ describe('Planner Selectors - selectPlannerDays', () => {
       today,
     );
     const tasks = createTasksMapFromTasksArray([task]);
-    const result = selector.projector(tasks, plannerState, scheduleConfig, 0);
+    const result = selector.projector(tasks, plannerState, [], scheduleConfig, 0);
 
     // timeEstimate = task (3600000) + timed event (7200000) = 10800000 ms = 3 hours
     expect(result[0].timeEstimate).toBe(10800000);
@@ -667,6 +687,7 @@ describe('Planner Selectors - selectPlannerDays', () => {
     const result = selector.projector(
       createTasksMapFromTasksArray([task]),
       emptyPlannerState,
+      [],
       defaultScheduleConfig,
       0,
     );
@@ -693,6 +714,7 @@ describe('Planner Selectors - selectPlannerDays', () => {
       const result = selector.projector(
         createTasksMapFromTasksArray([]),
         emptyPlannerState,
+        [],
         defaultScheduleConfig,
         startOfNextDayDiffMs,
       );
@@ -793,6 +815,7 @@ describe('Planner Selectors - selectPlannerDays', () => {
     const result = selector.projector(
       createTasksMapFromTasksArray([]),
       emptyPlannerState,
+      [],
       defaultScheduleConfig,
       fiveHoursMs,
     );
@@ -800,6 +823,44 @@ describe('Planner Selectors - selectPlannerDays', () => {
     expect(result[0].scheduledIItems.map((item) => item.start)).toEqual([
       new Date(2099, 5, 11, 2).getTime(),
     ]);
+  });
+
+  it('projects a Tomorrow section return hint into a non-today day', () => {
+    const twoDaysMs = 2 * DAY_DURATION_MS;
+    const day = getDbDateStr(new Date(Date.now() + twoDaysMs));
+    const tasks = [
+      createMockTask({ id: 'u1', dueDay: day }),
+      createMockTask({ id: 'u2', dueDay: day }),
+      createMockTask({ id: 'x', dueDay: day }),
+    ];
+    const selector = fromSelectors.selectPlannerDays([day], [], [], [], [], today);
+    const sections = [
+      {
+        id: 'sec-1',
+        contextId: getTomorrowPlanningContextId(day),
+        contextType: WorkContextType.TAG,
+        title: 'Section',
+        taskIds: [],
+        unsectionedOrderHints: {
+          x: {
+            afterTaskId: 'u1',
+            visibleTaskIds: ['u1', 'x', 'u2'],
+            baseDayIds: ['u1', 'u2'],
+            createdAt: 1,
+          },
+        },
+      },
+    ];
+
+    const result = selector.projector(
+      createTasksMapFromTasksArray(tasks),
+      { ...emptyPlannerState, days: { [day]: ['u1', 'u2'] } },
+      sections,
+      defaultScheduleConfig,
+      0,
+    );
+
+    expect(result[0].tasks.map((task) => task.id)).toEqual(['u1', 'x', 'u2']);
   });
 });
 
@@ -1241,6 +1302,7 @@ describe('Planner Selectors - selectPlannerDays across several days with offset'
       .projector(
         new Map(tasks.map((t) => [t.id, t])),
         { days: {}, addPlannedTasksDialogLastShown: undefined },
+        [],
         {
           isWorkStartEndEnabled: false,
           workStart: '09:00',
@@ -1337,5 +1399,38 @@ describe('Planner Selectors - selectUndoneDeadlineTasksByDay', () => {
     );
 
     expect(second).toBe(first);
+  });
+});
+
+describe('Planner Selectors - selectTasksForPlannerDay', () => {
+  const tasks = [
+    { id: 'a', title: 'a' },
+    { id: 'b', title: 'b' },
+    { id: 'c', title: 'c' },
+  ] as unknown as Task[];
+  const plannerState = {
+    days: { day: ['c', 'a', 'b'] },
+    addPlannedTasksDialogLastShown: undefined,
+  } as PlannerState;
+
+  it('returns tasks in the planner day order, not task creation order', () => {
+    const result = fromSelectors
+      .selectTasksForPlannerDay('day')
+      .projector(plannerState, tasks, [], []);
+
+    expect(result.map((task) => task.id)).toEqual(['c', 'a', 'b']);
+  });
+
+  it('deduplicates repeated ids and skips ids missing from the live tasks', () => {
+    const result = fromSelectors
+      .selectTasksForPlannerDay('day')
+      .projector(
+        { ...plannerState, days: { day: ['b', 'missing', 'b', 'a'] } },
+        tasks,
+        [],
+        [],
+      );
+
+    expect(result.map((task) => task.id)).toEqual(['b', 'a']);
   });
 });

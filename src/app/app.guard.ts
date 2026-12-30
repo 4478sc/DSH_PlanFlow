@@ -213,3 +213,20 @@ export class FeatureEnabledGuard {
     );
   }
 }
+
+@Injectable({ providedIn: 'root' })
+export class TomorrowPlanningEnabledGuard {
+  private _configService = inject(GlobalConfigService);
+  private _dataInitStateService = inject(DataInitStateService);
+  private _router = inject(Router);
+
+  canActivate(): Observable<boolean | UrlTree> {
+    return this._dataInitStateService.isAllDataLoadedInitially$.pipe(
+      concatMap(() => this._configService.misc$),
+      take(1),
+      map((misc) =>
+        misc?.isTomorrowPlanningEnabled ? true : this._router.parseUrl('/'),
+      ),
+    );
+  }
+}

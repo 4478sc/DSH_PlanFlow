@@ -88,6 +88,7 @@ describe('createSuperSyncCaptureSource', () => {
       }),
     );
     expect(action.isIgnoreShortSyntax).toBeTrue();
+    expect(action.today).toBe('2026-10-15');
     expect(action.task.timeEstimate).toBe(0);
 
     await src.acknowledge('task-1');

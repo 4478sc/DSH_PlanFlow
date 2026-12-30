@@ -13,6 +13,14 @@ export const MISC_SETTINGS_FORM_CFG: ConfigFormSection<MiscConfig> = {
   key: 'misc',
   help: T.GCF.MISC.HELP,
   items: [
+    {
+      key: 'isTomorrowPlanningEnabled',
+      type: 'checkbox',
+      templateOptions: {
+        label: T.GCF.MISC.IS_TOMORROW_PLANNING_ENABLED,
+        description: T.GCF.MISC.IS_TOMORROW_PLANNING_ENABLED_HINT,
+      },
+    },
     ...(IS_ELECTRON
       ? ([
           {

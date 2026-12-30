@@ -416,6 +416,7 @@ export class TaskService {
         workContextType,
         isAddToBacklog,
         isAddToBottom,
+        today: this._dateService.todayStr(),
         ...(isIgnoreShortSyntax ? { isIgnoreShortSyntax: true } : {}),
         ...getDeadlineAutoPlanFields(
           this._dateService,

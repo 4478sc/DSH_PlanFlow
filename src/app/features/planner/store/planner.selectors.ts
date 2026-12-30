@@ -38,6 +38,10 @@ import {
 } from '../../../root-store/app-state/app-state.selectors';
 import { isTodayWithOffset } from '../../../util/is-today.util';
 import { getTaskRepeatCfgsForExactDayCached } from '../../task-repeat-cfg/store/get-task-repeat-cfgs-for-exact-day-cached.util';
+import { selectAllSectionsOrEmpty } from '../../section/store/section.selectors';
+import { Section } from '../../section/section.model';
+import { selectTodayTagTaskIds } from '../../tag/store/tag.reducer';
+import { projectPlannerDayOrder } from '../../section/section-unsectioned-order.util';
 
 export const selectPlannerState = createFeatureSelector<fromPlanner.PlannerState>(
   fromPlanner.plannerFeatureKey,
@@ -85,14 +89,37 @@ export const selectAllTasksDueToday = createSelector(
   },
 );
 
+/**
+ * Returns the tasks for a planner day in the planner's own order.
+ *
+ * The day's id array is the user's arrangement (Planner drag/drop and Tomorrow
+ * no-section sorting both write it). Filtering `activeTasks` instead made the
+ * result follow task-creation order, which leaked into the day rollover when
+ * `AddTasksForTomorrowService` seeded Today from this selector.
+ */
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export const selectTasksForPlannerDay = (day: string) => {
   return createSelector(
     selectPlannerState,
     selectAllTasksInActiveProjects,
-    (plannerState, activeTasks) => {
-      const dayIds = new Set(plannerState.days[day] || []);
-      return activeTasks.filter((t) => dayIds.has(t.id)) as TaskCopy[];
+    selectAllSectionsOrEmpty,
+    selectTodayTagTaskIds,
+    (plannerState, activeTasks, sections, todayTaskIds) => {
+      const taskById = new Map(activeTasks.map((task) => [task.id, task]));
+      const projectedIds = projectPlannerDayOrder({
+        day,
+        rawDayIds: plannerState.days[day] || [],
+        sections,
+        getTask: (id) => taskById.get(id),
+        todayTaskIds,
+        orderToken: plannerState.unsectionedOrderTokens?.[day],
+      });
+      const ordered: TaskCopy[] = [];
+      for (const id of projectedIds) {
+        const task = taskById.get(id);
+        if (task) ordered.push(task);
+      }
+      return ordered;
     },
   );
 };
@@ -114,9 +141,16 @@ export const selectPlannerDays = (
   return createSelector(
     selectMapOfAllTasksInActiveProjects,
     selectPlannerState,
+    selectAllSectionsOrEmpty,
     selectTimelineConfig,
     selectStartOfNextDayDiffMs,
-    (activeTasks, plannerState, scheduleConfig, startOfNextDayDiffMs): PlannerDay[] => {
+    (
+      activeTasks,
+      plannerState,
+      sections,
+      scheduleConfig,
+      startOfNextDayDiffMs,
+    ): PlannerDay[] => {
       // Pre-compute deadline tasks grouped by day (O(N) once, then O(1) per day)
       const deadlineMap = groupDeadlineTasksByDay(
         activeTasks.values(),
@@ -140,6 +174,7 @@ export const selectPlannerDays = (
           todayStr,
           activeTasks,
           plannerState,
+          sections,
           taskRepeatCfgs,
           plannedTasksByDay.get(dayDate) || [],
           calendarEventsByDay.get(dayDate) || [],
@@ -157,16 +192,21 @@ export const selectPlannerDays = (
 export const selectPlannerDayMap = createSelector(
   selectMapOfAllTasksInActiveProjects,
   selectPlannerState,
-  (taskMap, plannerState): PlannerDayMap => {
+  selectAllSectionsOrEmpty,
+  selectTodayTagTaskIds,
+  (taskMap, plannerState, sections, todayTaskIds): PlannerDayMap => {
     const map: PlannerDayMap = {};
 
     Object.keys(plannerState.days).forEach((dayDate) => {
-      const tids = plannerState.days[dayDate] || [];
-      // A timed task belongs to its dueWithTime slot only; data written before
-      // the #11212 fix can still list it in planner.days.
-      map[dayDate] = tids
-        .map((id) => taskMap.get(id) as TaskCopy)
-        .filter((t) => !!t && typeof t.dueWithTime !== 'number');
+      const tids = projectPlannerDayOrder({
+        day: dayDate,
+        rawDayIds: plannerState.days[dayDate] || [],
+        sections,
+        getTask: (id) => taskMap.get(id),
+        todayTaskIds,
+        orderToken: plannerState.unsectionedOrderTokens?.[dayDate],
+      });
+      map[dayDate] = tids.map((id) => taskMap.get(id) as TaskCopy).filter((t) => !!t);
     });
 
     return map;
@@ -178,6 +218,7 @@ const getPlannerDay = (
   todayStr: string,
   taskMap: Map<string, Task>,
   plannerState: any,
+  sections: Section[],
   taskRepeatCfgs: TaskRepeatCfg[],
   plannedTasksForDay: TaskWithDueTime[],
   calendarEventsForDay: ScheduleFromCalendarEvent[],
@@ -193,12 +234,17 @@ const getPlannerDay = (
   // Planned (dueWithTime) tasks render as scheduledTaskItems; data written
   // before the #11212 fix can also list them in planner.days, which would
   // render them twice and count their estimate twice.
-  const tIds =
+  const projectedDayIds =
     isTodayI && unplannedTaskIdsToday
       ? unplannedTaskIdsToday
-      : ((plannerState.days[dayDate] || []) as string[]).filter(
-          (id) => !allPlannedIdSet.has(id),
-        );
+      : projectPlannerDayOrder({
+          day: dayDate,
+          rawDayIds: (plannerState.days[dayDate] || []) as string[],
+          sections,
+          getTask: (id) => taskMap.get(id),
+          orderToken: plannerState.unsectionedOrderTokens?.[dayDate],
+        });
+  const tIds = projectedDayIds.filter((id) => !allPlannedIdSet.has(id));
   const normalTasks = tIds
     .map((id) => taskMap.get(id) as TaskCopy)
     .filter((t) => !!t)

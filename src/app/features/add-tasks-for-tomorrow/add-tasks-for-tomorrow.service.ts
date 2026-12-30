@@ -17,6 +17,7 @@ import { getDbDateStr } from '../../util/get-db-date-str';
 import { DateService } from '../../core/date/date.service';
 import { TaskSharedActions } from '../../root-store/meta/task-shared.actions';
 import { selectTodayTaskIds } from '../work-context/store/work-context.selectors';
+import { selectTodayTagTaskIds } from '../tag/store/tag.reducer';
 import { selectTasksForPlannerDay } from '../planner/store/planner.selectors';
 import { TaskLog } from '../../core/log';
 
@@ -101,25 +102,18 @@ export class AddTasksForTomorrowService {
       this._store.select(selectTasksForPlannerDay(getDbDateStr(tomorrow))).pipe(first()),
     );
 
-    const allDue = tomorrowTasksFromPlanner;
-
-    [...dueWithTime, ...dueWithDay].forEach((task) => {
-      if (!allDue.find((t) => t.id === task.id)) {
-        allDue.push(task);
-      }
-    });
-
-    const todaysTaskIds = await firstValueFrom(
-      this._store.select(selectTodayTaskIds).pipe(first()),
+    const [todaysTaskIds, todayTagTaskIds] = await firstValueFrom(
+      combineLatest([
+        this._store.select(selectTodayTaskIds),
+        this._store.select(selectTodayTagTaskIds),
+      ]).pipe(first()),
     );
-    const allDueSorted = this._sortAll([
-      ...allDue
-        .filter((t) => !todaysTaskIds.includes(t.id))
-        // Exclude subtasks whose parent is already in TODAY
-        // (preventParentAndSubTaskInTodayList$ will remove them anyway,
-        // causing an infinite add/remove loop and phantom sync changes)
-        .filter((t) => !t.parentId || !todaysTaskIds.includes(t.parentId)),
-    ]);
+    const allDueSorted = this._combinePlannerAndDueTasks(
+      tomorrowTasksFromPlanner,
+      [...dueWithTime, ...dueWithDay],
+      todayTagTaskIds,
+      todaysTaskIds,
+    );
 
     if (allDueSorted.length > 0) {
       TaskLog.log('[AddTasksForTomorrow] Moving tomorrow tasks to today', {
@@ -196,25 +190,18 @@ export class AddTasksForTomorrowService {
       this._store.select(selectTasksForPlannerDay(todayStr)).pipe(first()),
     );
 
-    const allDue = todayTasksFromPlanner;
-
-    [...dueWithTime, ...dueWithDay].forEach((task) => {
-      if (!allDue.find((t) => t.id === task.id)) {
-        allDue.push(task);
-      }
-    });
-
-    const todaysTaskIds = await firstValueFrom(
-      this._store.select(selectTodayTaskIds).pipe(first()),
+    const [todaysTaskIds, todayTagTaskIds] = await firstValueFrom(
+      combineLatest([
+        this._store.select(selectTodayTaskIds),
+        this._store.select(selectTodayTagTaskIds),
+      ]).pipe(first()),
     );
-    const allDueSorted = this._sortAll([
-      ...allDue
-        .filter((t) => !todaysTaskIds.includes(t.id))
-        // Exclude subtasks whose parent is already in TODAY
-        // (preventParentAndSubTaskInTodayList$ will remove them anyway,
-        // causing an infinite add/remove loop and phantom sync changes)
-        .filter((t) => !t.parentId || !todaysTaskIds.includes(t.parentId)),
-    ]);
+    const allDueSorted = this._combinePlannerAndDueTasks(
+      todayTasksFromPlanner,
+      [...dueWithTime, ...dueWithDay],
+      todayTagTaskIds,
+      todaysTaskIds,
+    );
 
     if (allDueSorted.length > 0) {
       TaskLog.log('[AddTasksForTomorrow] Found tasks due today to add', {
@@ -230,6 +217,41 @@ export class AddTasksForTomorrowService {
     if (allDueSorted.length) {
       return 'ADDED';
     }
+  }
+
+  /**
+   * Keep the planner's explicit order first, then sort only the due rows it
+   * did not know about. `_sortAll` sorts in place, so it never receives the
+   * memoized planner array; de-duplication happens before sorting so a task
+   * present in both sources is kept at its planner position.
+   */
+  private _combinePlannerAndDueTasks(
+    plannerTasks: TaskCopy[],
+    dueTasks: TaskCopy[],
+    todayOrderedTaskIds: string[],
+    todayMemberTaskIds: string[],
+  ): TaskCopy[] {
+    // Stored order decides what still needs a Today position. Virtual
+    // membership also includes due tasks that have no stored position yet, so
+    // it may only be used for parent/subtask exclusion.
+    const todayOrderedSet = new Set(todayOrderedTaskIds);
+    const todayParentSet = new Set([...todayMemberTaskIds, ...todayOrderedTaskIds]);
+    const isEligible = (task: TaskCopy): boolean =>
+      !todayOrderedSet.has(task.id) &&
+      (!task.parentId || !todayParentSet.has(task.parentId));
+
+    const seen = new Set(plannerTasks.map((task) => task.id));
+    const extra: TaskCopy[] = [];
+    for (const task of dueTasks) {
+      if (seen.has(task.id)) continue;
+      seen.add(task.id);
+      extra.push(task);
+    }
+
+    return [
+      ...plannerTasks.filter(isEligible),
+      ...this._sortAll(extra.filter(isEligible)),
+    ];
   }
 
   private _movePlannedTasksToToday(

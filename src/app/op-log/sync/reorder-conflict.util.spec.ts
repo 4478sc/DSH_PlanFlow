@@ -243,6 +243,14 @@ const SECTION_FIELDS: Required<Section> = {
   title: 'changed',
   isExpanded: false,
   taskIds: ['task-x'],
+  unsectionedOrderHints: {
+    ['task-x']: {
+      afterTaskId: null,
+      visibleTaskIds: ['task-x'],
+      baseDayIds: [],
+      createdAt: 1,
+    },
+  },
 };
 const BOARD_FIELDS: Required<BoardCfg> = {
   id: 'a',

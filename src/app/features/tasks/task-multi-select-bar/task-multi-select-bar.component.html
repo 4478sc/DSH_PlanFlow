@@ -75,16 +75,18 @@
       <span class="key-i">{{ kb().taskUnschedule }}</span>
     </button>
   }
-  <button
-    (click)="bulk.addToToday()"
-    mat-menu-item
-  >
-    <span class="menuItemLeft">
-      <mat-icon>wb_sunny</mat-icon>
-      {{ T.F.TASK.CMP.ADD_TO_MY_DAY | translate }}
-    </span>
-    <span class="key-i">{{ kb().taskScheduleToday }}</span>
-  </button>
+  @if (!tomorrowPlanningView.isActive()) {
+    <button
+      (click)="bulk.addToToday()"
+      mat-menu-item
+    >
+      <span class="menuItemLeft">
+        <mat-icon>wb_sunny</mat-icon>
+        {{ T.F.TASK.CMP.ADD_TO_MY_DAY | translate }}
+      </span>
+      <span class="key-i">{{ kb().taskScheduleToday }}</span>
+    </button>
+  }
   <button
     (click)="bulk.openDeadlineDialog()"
     mat-menu-item

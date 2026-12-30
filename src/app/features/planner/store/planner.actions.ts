@@ -23,6 +23,12 @@ export const PlannerActions = createActionGroup({
     'Cleanup Old And Undefined Planner Tasks': (plannerProps: {
       today: string;
       allTaskIds: string[];
+      /**
+       * Raw TODAY_TAG.taskIds. When provided, today's planner day is retained
+       * while it still holds tasks without a saved Today position, so the
+       * due-date handoff can still read the explicit order.
+       */
+      todayOrderedTaskIds?: string[];
     }) => ({
       ...plannerProps,
     }),
@@ -33,6 +39,12 @@ export const PlannerActions = createActionGroup({
       newDay: string | typeof ADD_TASK_PANEL_ID;
       targetIndex: number;
       targetTaskId?: string;
+      /**
+       * Full target-day order computed from the visible projection. Optional
+       * for old operations; when present the target day keeps exactly this
+       * order (still filtered for collapsed subtasks).
+       */
+      targetTaskIds?: string[];
       today: string;
     }) => ({
       ...plannerProps,

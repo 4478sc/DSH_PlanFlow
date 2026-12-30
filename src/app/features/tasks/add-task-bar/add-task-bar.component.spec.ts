@@ -1641,6 +1641,112 @@ describe('AddTaskBarComponent', () => {
     });
   });
 
+  describe('global plan-day bar', () => {
+    const PLAN_DAY = '2027-03-29';
+
+    const initGlobalPlanBar = (): void => {
+      fixture.componentRef.setInput('planForDay', PLAN_DAY);
+      fixture.componentRef.setInput('isGlobalBarVariant', true);
+      fixture.detectChanges();
+    };
+
+    const getTaskData = (): Partial<TaskCopy> =>
+      mockTaskService.add.calls.mostRecent().args[2] as Partial<TaskCopy>;
+
+    it('shows the due, tag and deadline controls when the global bar supplies a plan day', () => {
+      initGlobalPlanBar();
+
+      const actions = component.actionsComponent()!;
+      expect(actions.isHideDueBtn()).toBeFalse();
+      expect(actions.isHideTagBtn()).toBeFalse();
+      expect(actions.isHideDeadlineBtn()).toBeFalse();
+      expect(component.stateService.state().date).toBe(PLAN_DAY);
+      expect(
+        fixture.nativeElement.querySelector('[data-test="add-task-bar-due-btn"]'),
+      ).not.toBeNull();
+      expect(
+        fixture.nativeElement.querySelector('[data-test="add-task-bar-clear-due-btn"]'),
+      ).not.toBeNull();
+      expect(
+        fixture.nativeElement.querySelector('[data-test="add-task-bar-deadline-btn"]'),
+      ).not.toBeNull();
+      expect(fixture.nativeElement.querySelector('.estimate-btn')).not.toBeNull();
+      expect(
+        fixture.nativeElement.querySelector('[data-test="add-task-bar-repeat-btn"]'),
+      ).not.toBeNull();
+      expect(fixture.nativeElement.querySelector('.search-toggle-btn')).not.toBeNull();
+      expect(fixture.nativeElement.querySelector('.note-toggle-btn')).not.toBeNull();
+      expect(
+        fixture.nativeElement.querySelector('.switch-add-to-bot-btn'),
+      ).not.toBeNull();
+    });
+
+    it('keeps those controls hidden in inline plan-day bars', () => {
+      fixture.componentRef.setInput('planForDay', PLAN_DAY);
+      fixture.detectChanges();
+
+      const actions = component.actionsComponent()!;
+      expect(actions.isHideDueBtn()).toBeTrue();
+      expect(actions.isHideTagBtn()).toBeTrue();
+      expect(actions.isHideDeadlineBtn()).toBeTrue();
+    });
+
+    it('keeps the controls available without a plan day (Today global bar)', () => {
+      fixture.componentRef.setInput('isGlobalBarVariant', true);
+      fixture.detectChanges();
+
+      const actions = component.actionsComponent()!;
+      expect(actions.isHideDueBtn()).toBeFalse();
+      expect(actions.isHideTagBtn()).toBeFalse();
+      expect(actions.isHideDeadlineBtn()).toBeFalse();
+    });
+
+    it('submits a changed due date instead of planForDay', async () => {
+      mockTaskService.add.and.returnValue('task-1');
+      initGlobalPlanBar();
+
+      component.stateService.updateDate('2027-04-01');
+      component.stateService.updateInputTxt('Changed date task');
+      component.stateService.updateCleanText('Changed date task');
+      await component.addTask();
+
+      expect(getTaskData().dueDay).toBe('2027-04-01');
+    });
+
+    it('does not add the plan day back after the date is cleared', async () => {
+      mockTaskService.add.and.returnValue('task-1');
+      initGlobalPlanBar();
+
+      component.actionsComponent()!.clearDateWithSyntax();
+      expect(component.stateService.state().date).toBeNull();
+      expect(component.stateService.state().isDateExplicitlyCleared).toBeTrue();
+
+      component.stateService.updateInputTxt('Cleared date task');
+      component.stateService.updateCleanText('Cleared date task');
+      await component.addTask();
+
+      expect(getTaskData().dueDay).toBeUndefined();
+      expect(getTaskData().dueWithTime).toBeUndefined();
+    });
+
+    it('keeps tags and an independent deadline with the planned due date', async () => {
+      mockTaskService.add.and.returnValue('task-1');
+      initGlobalPlanBar();
+
+      component.stateService.updateTagIds(['tag-1']);
+      component.stateService.updateDeadline('2027-04-03', null);
+      component.stateService.updateInputTxt('Tagged deadline task');
+      component.stateService.updateCleanText('Tagged deadline task');
+      await component.addTask();
+
+      const taskData = getTaskData();
+      expect(taskData.tagIds).toEqual(['tag-1']);
+      expect(taskData.deadlineDay).toBe('2027-04-03');
+      expect(taskData.deadlineWithTime).toBeUndefined();
+      expect(taskData.dueDay).toBe(PLAN_DAY);
+    });
+  });
+
   // cdkTextareaAutosize measures a present placeholder by temporarily swapping
   // it into textarea.value, and each swap resets the caret to the end — so the
   // placeholder must be detached whenever the field has text (the only time a

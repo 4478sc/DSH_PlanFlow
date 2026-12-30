@@ -67,6 +67,8 @@ import {
   MatMenuTrigger,
 } from '@angular/material/menu';
 import { WorkContextService } from '../../work-context/work-context.service';
+import { TomorrowPlanningViewService } from '../../tomorrow-planning/tomorrow-planning-view.service';
+import { isTaskCompletionAllowed } from '../../tomorrow-planning/tomorrow-planning.util';
 import { throttle } from '../../../util/decorators';
 import { DialogConfirmComponent } from '../../../ui/dialog-confirm/dialog-confirm.component';
 import { openFullscreenMarkdownDialog } from '../../../ui/dialog-fullscreen-markdown/open-fullscreen-markdown-dialog';
@@ -219,6 +221,7 @@ export class TaskComponent implements OnDestroy, AfterViewInit {
   private readonly _multiSelect = inject(TaskMultiSelectService);
   private readonly _taskMoveToProjectService = inject(TaskMoveToProjectService);
   private readonly _issueSyncState = inject(IssueSyncStateService);
+  readonly tomorrowPlanningView = inject(TomorrowPlanningViewService);
 
   readonly workContextService = inject(WorkContextService);
   readonly layoutService = inject(LayoutService);
@@ -285,7 +288,10 @@ export class TaskComponent implements OnDestroy, AfterViewInit {
   readonly viewTagsToHide: Signal<string[] | undefined> =
     this._viewTaskList?.tagsToHide ?? NO_VIEW_TAGS_TO_HIDE;
   isTodayListActive = computed(
-    () => !this._viewTaskList && this.workContextService.isTodayListSignal(),
+    () =>
+      !this._viewTaskList &&
+      !this.tomorrowPlanningView.isActive() &&
+      this.workContextService.isTodayListSignal(),
   );
   taskIdWithPrefix = computed(() => 't-' + this.task().id);
   isRepeatTaskCreatedToday = computed(
@@ -388,6 +394,9 @@ export class TaskComponent implements OnDestroy, AfterViewInit {
   });
 
   isShowAddToToday = computed(() => {
+    // Tomorrow is not Today: offering the quick "Add to My Day" entry here
+    // would schedule the task for the wrong day by default.
+    if (this.tomorrowPlanningView.isActive()) return false;
     const task = this.task();
     const todayStr = this.globalTrackingIntervalService.todayDateStr();
     return this.isTodayListActive()
@@ -853,20 +862,24 @@ export class TaskComponent implements OnDestroy, AfterViewInit {
   }
 
   startTask(): void {
+    if (this.tomorrowPlanningView.isActive()) return;
     this._taskService.setCurrentId(this.task().id);
     this.focusSelf();
   }
 
   pauseTask(): void {
+    if (this.tomorrowPlanningView.isActive()) return;
     this._taskService.pauseCurrent();
   }
 
   /** Stops this task's timer when it is a parallel one, not the main task. */
   pauseTrackedTask(): void {
+    if (this.tomorrowPlanningView.isActive()) return;
     this._taskService.pauseTracking(this.task().id);
   }
 
   togglePlayPause(): void {
+    if (this.tomorrowPlanningView.isActive()) return;
     if (this.isCurrent()) {
       this.pauseTask();
     } else {
@@ -1227,7 +1240,15 @@ export class TaskComponent implements OnDestroy, AfterViewInit {
     }
   }
 
+  private _canCompleteTask(): boolean {
+    return isTaskCompletionAllowed(
+      this.tomorrowPlanningView.isActive(),
+      this.isCurrent() || this.isTracked(),
+    );
+  }
+
   toggleTaskDone(): void {
+    if (!this._canCompleteTask()) return;
     if (!this._multiSelect.isTouchSelectionMode()) this._multiSelect.clear();
     window.clearTimeout(this._doneAnimationTimeout);
     this.focusNext(true, true);
@@ -1584,6 +1605,9 @@ export class TaskComponent implements OnDestroy, AfterViewInit {
    * never from project.backlogTaskIds.
    */
   scheduleForToday(): void {
+    if (this.tomorrowPlanningView.isActive()) {
+      return;
+    }
     // Nothing to do, and doing it anyway is destructive: planTasksForToday
     // clears remindAt unconditionally, so this would drop the reminder of a
     // task due at a time today. The "Add to Today" button hides itself in this
