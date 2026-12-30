@@ -26,6 +26,7 @@ import { TODAY_TAG } from '../../features/tag/tag.const';
 import { DialogConfirmComponent } from '../../ui/dialog-confirm/dialog-confirm.component';
 import { TaskViewCustomizerService } from '../../features/task-view-customizer/task-view-customizer.service';
 import { DIALOG_AUTO_FOCUS_TYPING } from '../../util/dialog-auto-focus';
+import { TomorrowPlanningViewService } from '../../features/tomorrow-planning/tomorrow-planning-view.service';
 
 // NOTE: Relying on Angular CDK overlay CSS class names keeps shortcut suppression simple.
 // If CDK changes these class names we only need to adjust the helpers below.
@@ -74,6 +75,7 @@ export class ShortcutService {
   private _overlayContainer = inject(OverlayContainer);
   private _isNoteTaskHandoffPending = false;
   private _taskViewCustomizerService = inject(TaskViewCustomizerService);
+  private _tomorrowPlanningView = inject(TomorrowPlanningViewService);
 
   isCtrlPressed$: Observable<boolean> = fromEvent(document, 'keydown').pipe(
     switchMap((ev: Event) => {
@@ -101,6 +103,7 @@ export class ShortcutService {
     // GLOBAL SHORTCUTS
     if (IS_ELECTRON) {
       window.ea.on(IPC.TASK_TOGGLE_START, () => {
+        if (this._tomorrowPlanningView.isActive()) return;
         this._taskService.toggleStartTask();
       });
       window.ea.on(IPC.SHOW_ADD_TASK_BAR, () => {
@@ -241,7 +244,13 @@ export class ShortcutService {
       this._router.navigate(['/active/tasks'], {
         queryParams: { backlogPos },
       });
-    } else if (checkKeyCombo(ev, keys.goToFocusMode) && this.isFocusModeEnabled()) {
+    } else if (
+      checkKeyCombo(ev, keys.goToFocusMode) &&
+      this.isFocusModeEnabled() &&
+      !this._tomorrowPlanningView.isActive()
+    ) {
+      // Focus sessions activate time tracking, so the planning-only Tomorrow
+      // view leaves the overlay to other pages.
       this._store.dispatch(showFocusOverlay());
     } else if (checkKeyCombo(ev, keys.goToWorkView)) {
       this._router.navigate(['/active/tasks']).then(() => {

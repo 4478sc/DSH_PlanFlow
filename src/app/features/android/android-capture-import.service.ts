@@ -14,6 +14,7 @@ import {
   toCaptureTask,
 } from '../tasks/agent-capture/super-sync-capture-source';
 import { GlobalConfigService } from '../config/global-config.service';
+import { DateService } from '../../core/date/date.service';
 import { DEFAULT_GLOBAL_CONFIG } from '../config/default-global-config.const';
 import { TaskSharedActions } from '../../root-store/meta/task-shared.actions';
 import { TODAY_TAG } from '../tag/tag.const';
@@ -91,6 +92,7 @@ export class AndroidCaptureImportService {
   private _importer = inject(NativeCaptureImporter);
   private _store = inject(Store);
   private _globalConfig = inject(GlobalConfigService);
+  private _dateService = inject(DateService);
 
   /**
    * Must be called serially (startup and resume).
@@ -130,6 +132,7 @@ export class AndroidCaptureImportService {
             workContextType: WorkContextType.TAG,
             isAddToBacklog: false,
             isAddToBottom: false,
+            today: this._dateService.todayStr(),
           }),
         );
       },
@@ -170,6 +173,7 @@ export class AndroidCaptureImportService {
             cfg?.timeTracking.defaultEstimate || 0,
             cfg?.reminder.defaultTaskRemindOption ??
               DEFAULT_GLOBAL_CONFIG.reminder.defaultTaskRemindOption!,
+            this._dateService.todayStr(),
           ),
         );
       },

@@ -88,6 +88,7 @@ describe('AssistantCaptureService', () => {
         isAddToBacklog: false,
         isAddToBottom: false,
         isIgnoreShortSyntax: true,
+        today: '2026-10-17',
       }),
     );
     expect(writeFlush.flushPendingWrites).toHaveBeenCalled();

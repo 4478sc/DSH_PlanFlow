@@ -87,6 +87,7 @@ describe('Planner Selectors - #8220 recurring done task double-count', () => {
     const result = selector.projector(
       createTasksMapFromTasksArray([task]),
       emptyPlannerState,
+      [],
       defaultScheduleConfig,
       0,
     );
@@ -116,6 +117,7 @@ describe('Planner Selectors - #8220 recurring done task double-count', () => {
     const result = selector.projector(
       createTasksMapFromTasksArray([task]),
       emptyPlannerState,
+      [],
       defaultScheduleConfig,
       0,
     );
@@ -151,6 +153,7 @@ describe('Planner Selectors - #8220 recurring done task double-count', () => {
     const result = selector.projector(
       createTasksMapFromTasksArray([task]),
       emptyPlannerState,
+      [],
       defaultScheduleConfig,
       0,
     );
@@ -167,6 +170,7 @@ describe('Planner Selectors - #8220 recurring done task double-count', () => {
     const result = selector.projector(
       createTasksMapFromTasksArray([]),
       emptyPlannerState,
+      [],
       defaultScheduleConfig,
       0,
     );

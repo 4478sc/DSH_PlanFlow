@@ -188,9 +188,9 @@
     </div>
   } @else {
     <add-task-bar-actions
-      [isHideTagBtn]="!!planForDay()"
-      [isHideDueBtn]="!!planForDay()"
-      [isHideDeadlineBtn]="!!planForDay()"
+      [isHideTagBtn]="!!planForDay() && !isGlobalBarVariant()"
+      [isHideDueBtn]="!!planForDay() && !isGlobalBarVariant()"
+      [isHideDeadlineBtn]="!!planForDay() && !isGlobalBarVariant()"
       (refocus)="focusInput()"
       (scheduleDialogOpenChange)="onScheduleDialogOpenChange($event)"
     >

@@ -326,6 +326,7 @@ export class TaskRepeatCfgService {
           : (this._workContextService.activeWorkContextId as string),
         isAddToBacklog: false,
         isAddToBottom,
+        today: this._dateService.todayStr(),
         ...getDeadlineAutoPlanFields(
           this._dateService,
           taskWithTargetDates.deadlineDay,

@@ -12,6 +12,8 @@ import { PlannerCalendarNavComponent } from './planner-calendar-nav/planner-cale
 import { PlannerService } from './planner.service';
 import { LayoutService } from '../../core-ui/layout/layout.service';
 import { selectPlannerDayMap } from './store/planner.selectors';
+import { selectTodayTagTaskIds } from '../tag/store/tag.reducer';
+import { combineLatest } from 'rxjs';
 
 @Component({
   selector: 'planner',
@@ -63,14 +65,17 @@ export class PlannerComponent {
   });
 
   constructor() {
-    this._store
-      .select(selectTaskFeatureState)
+    combineLatest([
+      this._store.select(selectTaskFeatureState),
+      this._store.select(selectTodayTagTaskIds),
+    ])
       .pipe(takeUntilDestroyed())
-      .subscribe((taskState) => {
+      .subscribe(([taskState, todayOrderedTaskIds]) => {
         this._store.dispatch(
           PlannerActions.cleanupOldAndUndefinedPlannerTasks({
             today: this._dateService.todayStr(),
             allTaskIds: taskState.ids as string[],
+            todayOrderedTaskIds,
           }),
         );
       });

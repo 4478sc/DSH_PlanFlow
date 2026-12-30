@@ -12,6 +12,7 @@ import { createBaseState, createMockTask } from './test-utils';
 import { Task } from '../../../features/tasks/task.model';
 import { WorkContextType } from '../../../features/work-context/work-context.model';
 import { TODAY_TAG } from '../../../features/tag/tag.const';
+import { getTomorrowPlanningContextId } from '../../../features/section/section-daypart.util';
 
 const sectionStateOf = (sections: Section[]): SectionState => ({
   ids: sections.map((s) => s.id),
@@ -1334,6 +1335,34 @@ describe('sectionSharedMetaReducer', () => {
       expect((result as any)[PROJECT_FEATURE_NAME]).toBe(
         (state as any)[PROJECT_FEATURE_NAME],
       );
+    });
+
+    it('does not shadow planner order when removing a tomorrow section task', () => {
+      const day = '2026-12-21';
+      const state = stateWith({ a: {}, b: {}, c: {} }, [
+        {
+          id: 's1',
+          contextId: getTomorrowPlanningContextId(day),
+          contextType: WorkContextType.TAG,
+          title: 'A',
+          taskIds: ['c'],
+        },
+      ]);
+      (state as any).planner.days[day] = ['a', 'b', 'c'];
+
+      metaReducer(
+        state,
+        removeTaskFromSection({
+          sectionId: 's1',
+          taskId: 'c',
+          workContextId: getTomorrowPlanningContextId(day),
+          workContextType: WorkContextType.TAG,
+          workContextAfterTaskId: 'a',
+        }),
+      );
+
+      const plannerState = (mockReducer.calls.mostRecent().args[0] as any).planner;
+      expect(plannerState.days[day]).toEqual(['a', 'b', 'c']);
     });
   });
 });

@@ -30,6 +30,7 @@ import { getPluralKey } from '../../../util/get-plural-key';
 import { T } from '../../../t.const';
 import { TaskMultiSelectService } from '../task-multi-select.service';
 import { TaskBulkActionService } from '../task-bulk-action.service';
+import { TomorrowPlanningViewService } from '../../tomorrow-planning/tomorrow-planning-view.service';
 import { TaskFocusService } from '../task-focus.service';
 import { ProjectService } from '../../project/project.service';
 import { TagService } from '../../tag/tag.service';
@@ -76,6 +77,7 @@ const EMPTY_KB = {} as KeyboardConfig;
 export class TaskMultiSelectBarComponent {
   readonly multiSelect = inject(TaskMultiSelectService);
   readonly bulk = inject(TaskBulkActionService);
+  readonly tomorrowPlanningView = inject(TomorrowPlanningViewService);
   private readonly _projectService = inject(ProjectService);
   private readonly _tagService = inject(TagService);
   private readonly _menuTreeService = inject(MenuTreeService);

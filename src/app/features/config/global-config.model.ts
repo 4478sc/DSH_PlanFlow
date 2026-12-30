@@ -71,6 +71,9 @@ export type MiscConfig = Readonly<{
   isTurnOffMarkdown?: boolean; // Deprecated
   defaultProjectId?: string | null | false; // Deprecated
   taskNotesTpl?: string; // Deprecated
+  // Opt-in Tomorrow planning view below Today (2026-12). Optional because
+  // persisted configs from older versions do not contain it; absent means off.
+  isTomorrowPlanningEnabled?: boolean;
   isOverlayIndicatorEnabled?: boolean; // Deprecated – moved to taskWidget.isEnabled
   overlayIndicatorOpacity?: number; // Deprecated – moved to taskWidget.opacity
 }>;

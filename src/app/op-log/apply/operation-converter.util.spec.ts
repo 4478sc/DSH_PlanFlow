@@ -455,6 +455,31 @@ describe('operation-converter utility', () => {
       }
     });
 
+    describe('addTask logical day passthrough', () => {
+      it('does not invent a day for payloads created before the field existed', () => {
+        const op = createMockOperation({
+          actionType: ActionType.TASK_SHARED_ADD,
+          timestamp: new Date(2024, 5, 14, 12, 0, 0, 0).getTime(),
+          payload: { task: { id: 'task-1', dueDay: '2024-06-15' } },
+        });
+
+        expect((convertOpToAction(op) as any).today).toBeUndefined();
+      });
+
+      it('keeps the captured logical day across a UTC date boundary', () => {
+        const op = createMockOperation({
+          actionType: ActionType.TASK_SHARED_ADD,
+          timestamp: Date.UTC(2024, 5, 14, 23, 30),
+          payload: {
+            task: { id: 'task-1', dueDay: '2024-06-15' },
+            today: '2024-06-15',
+          },
+        });
+
+        expect((convertOpToAction(op) as any).today).toBe('2024-06-15');
+      });
+    });
+
     describe('legacy planTasksForToday date backfill', () => {
       it('injects today from the originating operation timestamp when missing', () => {
         const op = createMockOperation({

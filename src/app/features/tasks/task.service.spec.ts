@@ -263,6 +263,15 @@ describe('TaskService', () => {
       expect(id).toBeTruthy();
     });
 
+    it('captures the logical today when dispatching addTask', () => {
+      service.add('New Task');
+
+      const dispatchCall = (store.dispatch as jasmine.Spy).calls.mostRecent();
+      const action = dispatchCall.args[0] as ReturnType<typeof TaskSharedActions.addTask>;
+
+      expect(action.today).toBe('2026-01-05');
+    });
+
     it('should create task with project context', () => {
       service.add('New Task');
 

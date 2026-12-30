@@ -9,6 +9,7 @@ import {
   ValidProjectIdGuard,
   ValidTagIdGuard,
   FeatureEnabledGuard,
+  TomorrowPlanningEnabledGuard,
 } from './app.guard';
 
 import { TagTaskPageComponent } from './pages/tag-task-page/tag-task-page.component';
@@ -37,6 +38,15 @@ export const APP_ROUTES: Routes = [
     canActivateChild: [FocusOverlayOpenGuard],
     loadChildren: () =>
       import('./routes/context.routes').then((m) => m.PROJECT_CHILD_ROUTES),
+  },
+  // Opt-in Tomorrow planning view (off by default); kept out of work-context
+  // storage so it never impersonates a Today tag.
+  {
+    path: 'tomorrow',
+    loadComponent: () =>
+      import('./routes/pages.routes').then((m) => m.TomorrowPlanningComponent),
+    data: { page: 'tomorrow' },
+    canActivate: [TomorrowPlanningEnabledGuard, FocusOverlayOpenGuard],
   },
   // Standalone pages — all import from same barrel so they share one chunk
   {

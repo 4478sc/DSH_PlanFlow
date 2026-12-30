@@ -2998,6 +2998,8 @@
       "ASSISTANT_ACCESS_SAVE_ERROR": "Could not save the assistant access setting.",
       "IS_MINIMIZE_TO_TRAY": "Minimize to tray (desktop only)",
       "IS_SHOW_TIP_LONGER": "Show productivity tip on app start a little longer",
+      "IS_TOMORROW_PLANNING_ENABLED": "More detailed planning for tomorrow",
+      "IS_TOMORROW_PLANNING_ENABLED_HINT": "Adds a Tomorrow view next to Today for planning tasks in morning, afternoon and evening sections. Tasks planned for tomorrow move into Today the next day.",
       "IS_TRAY_SHOW_CURRENT_COUNTDOWN": "Show current countdown in the tray / status menu (macOS only)",
       "IS_SHOW_DUE_TASK_BADGE": "Show the number of tasks due today or overdue on the app icon (desktop)",
       "IS_USE_CUSTOM_WINDOW_TITLE_BAR": "Use custom title bar (Windows/Linux only)",

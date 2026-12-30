@@ -398,5 +398,83 @@ describe('sectionReducer', () => {
       );
       expect(next).toBe(start);
     });
+
+    it('stores a new return hint only when the payload carries one', () => {
+      const start = stateWithSections([makeSection({ id: 's1', taskIds: ['t1', 't2'] })]);
+      const oldPayloadNext = sectionReducer(
+        start,
+        removeTaskFromSection({
+          sectionId: 's1',
+          taskId: 't2',
+          workContextId: 'project1',
+          workContextType: WorkContextType.PROJECT,
+          workContextAfterTaskId: null,
+        }),
+      );
+      expect(oldPayloadNext.entities['s1']?.unsectionedOrderHints).toBeUndefined();
+
+      const hint = {
+        afterTaskId: null,
+        visibleTaskIds: ['t1', 't2'],
+        baseDayIds: ['t2', 't1'],
+        createdAt: 42,
+      };
+      const next = sectionReducer(
+        start,
+        removeTaskFromSection({
+          sectionId: 's1',
+          taskId: 't1',
+          workContextId: 'project1',
+          workContextType: WorkContextType.PROJECT,
+          workContextAfterTaskId: null,
+          unsectionedOrderHint: hint,
+        }),
+      );
+      expect(next.entities['s1']?.taskIds).toEqual(['t2']);
+      expect(next.entities['s1']?.unsectionedOrderHints).toEqual({ t1: hint });
+    });
+
+    it('commutes two new-payload removals of different tasks in one section', () => {
+      const start = stateWithSections([
+        makeSection({ id: 's1', taskIds: ['t1', 't2', 't3'] }),
+      ]);
+      const hintA = {
+        afterTaskId: 't3',
+        visibleTaskIds: ['t3', 't1'],
+        baseDayIds: ['t1', 't2', 't3'],
+        createdAt: 1,
+      };
+      const hintB = {
+        afterTaskId: null,
+        visibleTaskIds: ['t2', 't3'],
+        baseDayIds: ['t1', 't2', 't3'],
+        createdAt: 2,
+      };
+      const removeA = removeTaskFromSection({
+        sectionId: 's1',
+        taskId: 't1',
+        workContextId: 'project1',
+        workContextType: WorkContextType.PROJECT,
+        workContextAfterTaskId: 't3',
+        unsectionedOrderHint: hintA,
+      });
+      const removeB = removeTaskFromSection({
+        sectionId: 's1',
+        taskId: 't2',
+        workContextId: 'project1',
+        workContextType: WorkContextType.PROJECT,
+        workContextAfterTaskId: null,
+        unsectionedOrderHint: hintB,
+      });
+
+      const ab = sectionReducer(sectionReducer(start, removeA), removeB);
+      const ba = sectionReducer(sectionReducer(start, removeB), removeA);
+
+      expect(ab.entities['s1']?.taskIds).toEqual(['t3']);
+      expect(ba.entities['s1']?.taskIds).toEqual(['t3']);
+      expect(ab.entities['s1']?.unsectionedOrderHints).toEqual(
+        ba.entities['s1']?.unsectionedOrderHints,
+      );
+    });
   });
 });

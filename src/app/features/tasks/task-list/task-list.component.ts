@@ -28,7 +28,10 @@ import {
 } from '@angular/cdk/drag-drop';
 import { WorkContextType } from '../../work-context/work-context.model';
 import { moveTaskInTodayList } from '../../work-context/store/work-context-meta.actions';
-import { getAnchorFromDragDrop } from '../../work-context/store/work-context-meta.helper';
+import {
+  getAnchorFromDragDrop,
+  moveItemAfterAnchor,
+} from '../../work-context/store/work-context-meta.helper';
 import {
   moveProjectTaskInBacklogList,
   moveProjectTaskToBacklogList,
@@ -40,6 +43,16 @@ import { TaskSharedActions } from '../../../root-store/meta/task-shared.actions'
 import { WorkContextService } from '../../work-context/work-context.service';
 import { Store } from '@ngrx/store';
 import { moveItemBeforeItem } from '../../../util/move-item-before-item';
+import { PlannerActions } from '../../planner/store/planner.actions';
+import { selectPlannerState } from '../../planner/store/planner.selectors';
+import { selectTaskFeatureState } from '../store/task.selectors';
+import { selectAllSectionsOrEmpty } from '../../section/store/section.selectors';
+import { selectTodayTagTaskIds } from '../../tag/store/tag.reducer';
+import type { SectionUnsectionedOrderHint } from '../../section/section.model';
+import {
+  hasSectionUnsectionedOrderHints,
+  projectPlannerDayOrder,
+} from '../../section/section-unsectioned-order.util';
 import {
   DragPointer,
   DropListService,
@@ -62,6 +75,7 @@ import { DateService } from '../../../core/date/date.service';
 import { canDropTaskIntoSubTaskList } from '../util/can-convert-task-to-sub-task';
 import { TODAY_TAG } from '../../tag/tag.const';
 import { TaskMultiSelectService } from '../task-multi-select.service';
+import { TomorrowPlanningViewService } from '../../tomorrow-planning/tomorrow-planning-view.service';
 import { VIEW_TASK_LIST } from '../view-task-list.token';
 
 export type TaskListId = 'PARENT' | 'SUB';
@@ -124,7 +138,15 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
   readonly multiDrag = inject(TaskMultiDragService);
   private _taskService = inject(TaskService);
   private _workContextService = inject(WorkContextService);
+  private _tomorrowPlanningView = inject(TomorrowPlanningViewService);
   private _store = inject(Store);
+  // The Tomorrow no-section list is ordered by the planner day. Its visible
+  // rows are only the unsectioned part of that day, so a drop must be mapped
+  // back onto the full day list instead of replacing it with those rows.
+  private readonly _plannerState = this._store.selectSignal(selectPlannerState);
+  private readonly _taskState = this._store.selectSignal(selectTaskFeatureState);
+  private readonly _allSections = this._store.selectSignal(selectAllSectionsOrEmpty);
+  private readonly _todayTagTaskIds = this._store.selectSignal(selectTodayTagTaskIds);
   private _sectionService = inject(SectionService);
   private _issueService = inject(IssueService);
   private _taskViewCustomizerService = inject(TaskViewCustomizerService);
@@ -227,7 +249,9 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
     if (isTouchActive()) {
       performHapticFeedback('longPress');
     }
-    this.multiDrag.start(task);
+    if (!this._tomorrowPlanningView.isActive()) {
+      this.multiDrag.start(task);
+    }
     // External schedule/tag drops remain single-task paths.
     this._scheduleExternalDragService.setActiveTask(
       this.multiDrag.ids().length > 1 ? null : task,
@@ -530,47 +554,53 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
       return;
     }
 
+    const isDropAtTail = this._isDropPointAfterLastRowMidpoint(ev);
     const newIds = isGroupLeaderAtSamePosition
       ? [...targetListData.filteredTasks]
-      : targetTask && targetTask.id !== draggedTask.id
-        ? (() => {
-            const currentDraggedIndex = targetListData.filteredTasks.findIndex(
-              (t) => t.id === draggedTask.id,
-            );
-            const currentTargetIndex = targetListData.filteredTasks.findIndex(
-              (t) => t.id === targetTask.id,
-            );
-
-            // If dragging from a different list or new item, use target index
-            const isDraggingDown =
-              currentDraggedIndex !== -1 && currentDraggedIndex < currentTargetIndex;
-
-            if (isDraggingDown) {
-              // When dragging down, place AFTER the target item
-              const filtered = targetListData.filteredTasks.filter(
-                (t) => t.id !== draggedTask.id,
-              );
-              const targetIndexInFiltered = filtered.findIndex(
-                (t) => t.id === targetTask.id,
-              );
-              const result = [...filtered];
-              result.splice(targetIndexInFiltered + 1, 0, draggedTask);
-              return result;
-            } else {
-              // When dragging up or from another list, place BEFORE the target item
-              return [
-                ...moveItemBeforeItem(
-                  targetListData.filteredTasks,
-                  draggedTask,
-                  targetTask as TaskWithSubTasks,
-                ),
-              ];
-            }
-          })()
-        : [
+      : isDropAtTail
+        ? [
             ...targetListData.filteredTasks.filter((t) => t.id !== draggedTask.id),
             draggedTask,
-          ];
+          ]
+        : targetTask && targetTask.id !== draggedTask.id
+          ? (() => {
+              const currentDraggedIndex = targetListData.filteredTasks.findIndex(
+                (t) => t.id === draggedTask.id,
+              );
+              const currentTargetIndex = targetListData.filteredTasks.findIndex(
+                (t) => t.id === targetTask.id,
+              );
+
+              // If dragging from a different list or new item, use target index
+              const isDraggingDown =
+                currentDraggedIndex !== -1 && currentDraggedIndex < currentTargetIndex;
+
+              if (isDraggingDown) {
+                // When dragging down, place AFTER the target item
+                const filtered = targetListData.filteredTasks.filter(
+                  (t) => t.id !== draggedTask.id,
+                );
+                const targetIndexInFiltered = filtered.findIndex(
+                  (t) => t.id === targetTask.id,
+                );
+                const result = [...filtered];
+                result.splice(targetIndexInFiltered + 1, 0, draggedTask);
+                return result;
+              } else {
+                // When dragging up or from another list, place BEFORE the target item
+                return [
+                  ...moveItemBeforeItem(
+                    targetListData.filteredTasks,
+                    draggedTask,
+                    targetTask as TaskWithSubTasks,
+                  ),
+                ];
+              }
+            })()
+          : [
+              ...targetListData.filteredTasks.filter((t) => t.id !== draggedTask.id),
+              draggedTask,
+            ];
     // Log ids only — task objects carry user titles/notes and the log history
     // is exportable (see core/log rule: never log user content).
     TaskLog.log(srcListData.listModelId, '=>', targetListData.listModelId, {
@@ -635,7 +665,46 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
   }
 
   private _isListGroupDrag(): boolean {
-    return !this.isInView && this.multiDrag.isListGroupDrag();
+    return (
+      !this.isInView &&
+      !this._tomorrowPlanningView.isActive() &&
+      this.multiDrag.isListGroupDrag()
+    );
+  }
+
+  /**
+   * CDK can report the insertion index before the last row for pointers in
+   * that row. For cross-list drops the caller used "before target", so a drop
+   * on the lower part of the last row landed before the last row. Use the live
+   * row geometry as the tail tie-breaker; only when the pointer is inside the
+   * drop list itself.
+   */
+  private _isDropPointAfterLastRowMidpoint(ev: {
+    container?: { element?: { nativeElement?: Element } };
+    dropPoint?: { x: number; y: number };
+  }): boolean {
+    const container = ev.container?.element?.nativeElement as HTMLElement | undefined;
+    const dropPoint = ev.dropPoint;
+    if (!container || !dropPoint) return false;
+    const children = container.children ? Array.from(container.children) : [];
+    const lastRow = children
+      .filter((child): child is HTMLElement => child.tagName === 'TASK')
+      .at(-1);
+    if (!lastRow) return false;
+    const containerRect = container.getBoundingClientRect();
+    const lastRowRect = lastRow.getBoundingClientRect();
+    const { x, y } = dropPoint;
+    if (
+      lastRowRect.height <= 0 ||
+      y < containerRect.top ||
+      y > containerRect.bottom ||
+      x < containerRect.left ||
+      x > containerRect.right
+    ) {
+      return false;
+    }
+    const halfRowHeight = lastRowRect.height / 2;
+    return y > lastRowRect.top + halfRowHeight;
   }
 
   /**
@@ -657,6 +726,149 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
     const afterTaskId = currentIndex > 0 ? (others[currentIndex - 1]?.id ?? null) : null;
     this.dropListService.blockAniTrigger$.next();
     host.placeRow(taskId, afterTaskId);
+  }
+
+  /**
+   * Persist a no-section reorder in the logical tomorrow's planner day.
+   *
+   * The raw planner day is not necessarily the order the user sees: section
+   * return hints project extra / repositioned rows. The visible no-section
+   * block is mapped back onto that projected full day, never onto raw drag
+   * indices. Timed rows stay in their dueWithTime order and never enter the
+   * normal day array. When hints (or missing/timed legacy rows) make the
+   * projected day differ from the raw one, one full PLANNER update bakes the
+   * seen order into the day and invalidates the old base fingerprints.
+   */
+  private _moveInTomorrowNoSection(taskId: string, newOrderedIds: string[]): void {
+    const day = this._tomorrowPlanningView.tomorrowStr();
+    if (!day) return;
+    const plannerState = this._plannerState();
+    const dayIds = plannerState?.days?.[day] ?? [];
+    const taskEntities = this._taskState()?.entities;
+    const isTimed = (id: string): boolean => !!taskEntities?.[id]?.dueWithTime;
+    // Timed rows are sorted by start time by the Tomorrow selector; there is
+    // no manual order to persist and no safe way to mix them into planner.days.
+    if (isTimed(taskId)) return;
+
+    const sections = this._allSections();
+    const hasDayHints = hasSectionUnsectionedOrderHints(sections, day);
+    const projectedFullIds = projectPlannerDayOrder({
+      day,
+      rawDayIds: dayIds,
+      sections,
+      getTask: (id) => taskEntities?.[id],
+      todayTaskIds: this._todayTagTaskIds(),
+      orderToken: plannerState?.unsectionedOrderTokens?.[day],
+    });
+    const visibleNormalIds = newOrderedIds.filter((id) => !isTimed(id));
+    const anchor = getAnchorFromDragDrop(taskId, visibleNormalIds);
+    const isProjectedEqualToRaw =
+      projectedFullIds.length === dayIds.length &&
+      projectedFullIds.every((id, index) => id === dayIds[index]);
+    const isUniqueProjected = new Set(projectedFullIds).size === projectedFullIds.length;
+
+    if (
+      !hasDayHints &&
+      isProjectedEqualToRaw &&
+      isUniqueProjected &&
+      projectedFullIds.includes(taskId) &&
+      visibleNormalIds.every((id) => projectedFullIds.includes(id))
+    ) {
+      const nextTaskIds = moveItemAfterAnchor(taskId, anchor, projectedFullIds);
+      const fromIndex = projectedFullIds.indexOf(taskId);
+      const toIndex = nextTaskIds.indexOf(taskId);
+      if (fromIndex === toIndex) return;
+      // Same Move op the Planner uses; the indexes are full projected-day
+      // indexes, not indexes into the filtered no-section rows.
+      this._store.dispatch(
+        PlannerActions.moveInList({ targetDay: day, fromIndex, toIndex }),
+      );
+      return;
+    }
+
+    // The seen order must win. Start from the projected day (including hint
+    // rows), restore any visible dueDay-only rows the projection did not have,
+    // then apply the single dragged item to that projected order.
+    const nextFullIds = [...projectedFullIds];
+    const visibleOthers = visibleNormalIds.filter((id) => id !== taskId);
+    for (let i = 0; i < visibleOthers.length; i++) {
+      const id = visibleOthers[i];
+      if (nextFullIds.includes(id)) continue;
+      let insertIndex: number | undefined;
+      for (let j = i - 1; j >= 0; j--) {
+        const index = nextFullIds.indexOf(visibleOthers[j]);
+        if (index !== -1) {
+          insertIndex = index + 1;
+          break;
+        }
+      }
+      if (insertIndex === undefined) {
+        for (let j = i + 1; j < visibleOthers.length; j++) {
+          const index = nextFullIds.indexOf(visibleOthers[j]);
+          if (index !== -1) {
+            insertIndex = index;
+            break;
+          }
+        }
+      }
+      nextFullIds.splice(insertIndex ?? nextFullIds.length, 0, id);
+    }
+
+    const currentTaskIndex = nextFullIds.indexOf(taskId);
+    if (currentTaskIndex !== -1) nextFullIds.splice(currentTaskIndex, 1);
+    const anchorIndex = anchor === null ? -1 : nextFullIds.indexOf(anchor);
+    const insertIndex =
+      anchor === null ? 0 : anchorIndex !== -1 ? anchorIndex + 1 : nextFullIds.length;
+    nextFullIds.splice(insertIndex, 0, taskId);
+
+    if (
+      !hasDayHints &&
+      nextFullIds.length === dayIds.length &&
+      nextFullIds.every((id, index) => id === dayIds[index])
+    ) {
+      return;
+    }
+    // The PLANNER reducer bumps this day's deterministic order generation,
+    // which invalidates old hints even when nextFullIds equals the raw day.
+    this._store.dispatch(PlannerActions.upsertPlannerDay({ day, taskIds: nextFullIds }));
+  }
+
+  /**
+   * The only Tomorrow return-position data that crosses sync: an optional hint
+   * on the source SECTION. Old removals omit it. Section membership and the
+   * hint are written in the same SECTION reducer pass; no other entity changes.
+   */
+  private _getTomorrowSectionReturnHint(
+    sourceSectionId: string,
+    taskId: string,
+    newOrderedIds: string[],
+  ): SectionUnsectionedOrderHint | undefined {
+    const day = this._tomorrowPlanningView.tomorrowStr();
+    if (!day) return;
+    const section = this._allSections().find((item) => item.id === sourceSectionId);
+    if (
+      !section ||
+      section.contextId !== this._tomorrowPlanningView.tomorrowContextId() ||
+      section.contextType !== WorkContextType.TAG
+    ) {
+      return;
+    }
+    const taskEntities = this._taskState()?.entities;
+    const isTimed = (id: string): boolean => !!taskEntities?.[id]?.dueWithTime;
+    if (isTimed(taskId)) return;
+
+    const visibleTaskIds = newOrderedIds.filter((id) => !isTimed(id));
+    const plannerState = this._plannerState();
+    const dayIds = plannerState?.days?.[day] ?? [];
+    return {
+      afterTaskId: getAnchorFromDragDrop(taskId, visibleTaskIds),
+      visibleTaskIds,
+      baseDayIds: [...dayIds],
+      createdAt: Date.now(),
+      ...(plannerState?.unsectionedOrderTokens?.[day]
+        ? { baseOrderToken: plannerState.unsectionedOrderTokens[day] }
+        : {}),
+    };
   }
 
   async _addFromIssuePanel(
@@ -688,7 +900,16 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
   ): void {
     const isSrcRegularList = src === 'DONE' || src === 'UNDONE';
     const isTargetRegularList = target === 'DONE' || target === 'UNDONE';
-    const workContextId = this._workContextService.activeWorkContextId as string;
+    // Tomorrow sections belong to their own date-scoped context, never to the
+    // work context that happened to be open before. Section ops use that
+    // explicit context so a drop cannot reorder Today's list by mistake.
+    const isTomorrow = this._tomorrowPlanningView.isActive();
+    const workContextId = isTomorrow
+      ? this._tomorrowPlanningView.tomorrowContextId()
+      : (this._workContextService.activeWorkContextId as string);
+    const workContextType = isTomorrow
+      ? WorkContextType.TAG
+      : (this._workContextService.activeWorkContextType as WorkContextType);
 
     // Handle LATER_TODAY - prevent any moves to or from this list
     if (src === 'LATER_TODAY' || target === 'LATER_TODAY') {
@@ -717,7 +938,9 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
       this._store.dispatch(
         TaskSharedActions.convertToMainTask({
           task: draggedTask ?? ({ id: taskId, parentId: src } as TaskWithSubTasks),
-          isPlanForToday: this._workContextService.activeWorkContextId === TODAY_TAG.id,
+          isPlanForToday:
+            !this._tomorrowPlanningView.isActive() &&
+            this._workContextService.activeWorkContextId === TODAY_TAG.id,
           afterTaskId,
           isDone,
           today: this._dateService.todayStr(),
@@ -787,24 +1010,46 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
         // relative order of all unmoved items, so any sectioned tasks
         // interleaved before the anchor stay where they are and the
         // displayed no-section order is correct.
-        const workContextType = this._workContextService
-          .activeWorkContextType as WorkContextType;
+        //
+        // The Tomorrow work-context entity does not exist, so the optional
+        // return hint on the source SECTION is the only persisted position
+        // carrier. It is new payload data; old removals keep the old shape.
         const afterTaskId = getAnchorFromDragDrop(taskId, newOrderedIds);
-        this._sectionService.removeTaskFromSection(
-          src as string,
-          taskId,
-          workContextId,
-          workContextType,
-          afterTaskId,
-        );
+        const unsectionedOrderHint = isTomorrow
+          ? this._getTomorrowSectionReturnHint(src as string, taskId, newOrderedIds)
+          : undefined;
+        if (unsectionedOrderHint) {
+          this._sectionService.removeTaskFromSection(
+            src as string,
+            taskId,
+            workContextId,
+            workContextType,
+            afterTaskId,
+            unsectionedOrderHint,
+          );
+        } else {
+          this._sectionService.removeTaskFromSection(
+            src as string,
+            taskId,
+            workContextId,
+            workContextType,
+            afterTaskId,
+          );
+        }
         return;
       }
     }
 
+    if (isTomorrow && src === 'UNDONE' && target === 'UNDONE') {
+      // Tomorrow has no work-context entity of its own: the planner day is
+      // the persisted order (Planner shows that same list). Move the dragged
+      // id after its visible anchor, leaving sectioned ids in their slots.
+      this._moveInTomorrowNoSection(taskId, newOrderedIds);
+      return;
+    }
+
     if (isSrcRegularList && isTargetRegularList) {
       // move inside today
-      const workContextType = this._workContextService
-        .activeWorkContextType as WorkContextType;
       const afterTaskId = getAnchorFromDragDrop(taskId, newOrderedIds);
       this._store.dispatch(
         moveTaskInTodayList({
@@ -823,8 +1068,6 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
       // OVERDUE tasks can only be moved to UNDONE or DONE, not BACKLOG or subtask lists
       return;
     } else if (src === 'OVERDUE' && isTargetRegularList) {
-      const workContextType = this._workContextService
-        .activeWorkContextType as WorkContextType;
       const afterTaskId = getAnchorFromDragDrop(taskId, newOrderedIds);
       this._store.dispatch(
         TaskSharedActions.planTasksForToday({

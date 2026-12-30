@@ -26,14 +26,16 @@
     class="quick-access"
     (keydown)="quickAccessKeydown($event)"
   >
-    <button
-      type="button"
-      (click)="quickAccessBtnClick(1)"
-      [matTooltip]="T.F.TASK.D_SCHEDULE_TASK.QA_TODAY | translate"
-    >
-      <mat-icon aria-hidden="true">wb_sunny</mat-icon>
-      <span class="quick-access-label">{{ T.G.TODAY | translate }}</span>
-    </button>
+    @if (!tomorrowPlanningView.isActive()) {
+      <button
+        type="button"
+        (click)="quickAccessBtnClick(1)"
+        [matTooltip]="T.F.TASK.D_SCHEDULE_TASK.QA_TODAY | translate"
+      >
+        <mat-icon aria-hidden="true">wb_sunny</mat-icon>
+        <span class="quick-access-label">{{ T.G.TODAY | translate }}</span>
+      </button>
+    }
     <button
       type="button"
       (click)="quickAccessBtnClick(2)"
@@ -98,6 +100,7 @@
   }
 
   @if (
+    !tomorrowPlanningView.isActive() &&
     isFocusModeEnabled() &&
     isAdvancedControls() &&
     !task.isDone &&
@@ -115,6 +118,7 @@
     </button>
   }
   @if (
+    !tomorrowPlanningView.isActive() &&
     isTimeTrackingEnabled() &&
     ((isAdvancedControls() && isTouchActive()) || !isAdvancedControls()) &&
     !task.isDone &&
@@ -133,6 +137,7 @@
     </button>
   }
   @if (
+    !tomorrowPlanningView.isActive() &&
     isAdvancedControls() &&
     isTouchActive() &&
     !task.isDone &&

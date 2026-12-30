@@ -187,6 +187,9 @@
                       [showLabels]="showText()"
                       [tourClass]="item.tourClass"
                       [featureConfigKey]="item.featureConfigKey"
+                      [attr.data-tomorrow-planning]="
+                        item.id === 'tomorrow' ? 'true' : null
+                      "
                       (clicked)="onItemClick(item)"
                     ></nav-item>
                   }

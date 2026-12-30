@@ -89,8 +89,12 @@ import { SyncEffects } from '../imex/sync/sync.effects';
 import { boardsFeature } from '../features/boards/store/boards.reducer';
 import { timeTrackingFeature } from '../features/time-tracking/store/time-tracking.reducer';
 import { ArchiveOperationHandlerEffects } from '../op-log/apply/archive-operation-handler.effects';
-import { plannerFeature } from '../features/planner/store/planner.reducer';
+import {
+  plannerFeatureKey,
+  plannerReducer,
+} from '../features/planner/store/planner.reducer';
 import { PlannerEffects } from '../features/planner/store/planner.effects';
+import { TomorrowPlanningEffects } from '../features/tomorrow-planning/tomorrow-planning.effects';
 import { AppStateEffects } from './app-state/app-state.effects';
 import { appStateFeature } from './app-state/app-state.reducer';
 import { PluginHooksEffects } from '../plugins/plugin-hooks.effects';
@@ -147,6 +151,7 @@ import { ReducerFailureSnackEffects } from './meta/reducer-failure-snack.effects
     EffectsModule.forFeature([SimpleCounterEffects]),
 
     StoreModule.forFeature(SECTION_FEATURE_NAME, sectionReducer),
+    EffectsModule.forFeature([TomorrowPlanningEffects]),
 
     StoreModule.forFeature(TAG_FEATURE_NAME, tagReducer),
     EffectsModule.forFeature([TagEffects]),
@@ -174,7 +179,7 @@ import { ReducerFailureSnackEffects } from './meta/reducer-failure-snack.effects
     StoreModule.forFeature(timeTrackingFeature),
     EffectsModule.forFeature([ArchiveOperationHandlerEffects]),
 
-    StoreModule.forFeature(plannerFeature),
+    StoreModule.forFeature(plannerFeatureKey, plannerReducer),
     EffectsModule.forFeature([PlannerEffects]),
 
     StoreModule.forFeature(PLUGIN_USER_DATA_FEATURE_NAME, pluginUserDataReducer),

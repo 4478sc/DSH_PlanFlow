@@ -35,7 +35,7 @@ import { calcTotalTimeSpent } from '../../../features/tasks/util/calc-total-time
 import { IN_PROGRESS_TAG, TODAY_TAG } from '../../../features/tag/tag.const';
 import { unique } from '../../../util/unique';
 import { appStateFeatureKey } from '../../app-state/app-state.reducer';
-import { getDbDateStr } from '../../../util/get-db-date-str';
+import { getDbDateStr, isValidDBDateStr } from '../../../util/get-db-date-str';
 import { moveItemAfterAnchor } from '../../../features/work-context/store/work-context-meta.helper';
 import { canApplyConvertToSubTask } from '../../../features/tasks/util/can-convert-task-to-sub-task';
 import {
@@ -69,11 +69,18 @@ const handleAddTask = (
   task: TaskWithTags,
   isAddToBottom: boolean,
   isAddToBacklog: boolean,
+  capturedToday?: string,
 ): RootState => {
   let updatedState = state;
 
-  // Determine if task should be added to Today tag
-  const todayStr = state[appStateFeatureKey]?.todayStr ?? getDbDateStr();
+  // Determine if task should be added to Today tag. New actions carry the
+  // logical day captured at creation so replay on a later day keeps the
+  // original classification. Older payloads have no today field and retain
+  // the historical live-day behavior.
+  const todayStr =
+    capturedToday && isValidDBDateStr(capturedToday)
+      ? capturedToday
+      : (state[appStateFeatureKey]?.todayStr ?? getDbDateStr());
   const shouldAddToToday = task.dueDay === todayStr;
 
   // Add task to task state
@@ -1072,10 +1079,10 @@ const handleTagUpdates = (
 
 const createActionHandlers = (state: RootState, action: Action): ActionHandlerMap => ({
   [TaskSharedActions.addTask.type]: () => {
-    const { task, isAddToBottom, isAddToBacklog } = action as ReturnType<
+    const { task, isAddToBottom, isAddToBacklog, today } = action as ReturnType<
       typeof TaskSharedActions.addTask
     >;
-    return handleAddTask(state, task, isAddToBottom, isAddToBacklog);
+    return handleAddTask(state, task, isAddToBottom, isAddToBacklog, today);
   },
   [TaskSharedActions.convertToMainTask.type]: () => {
     const {

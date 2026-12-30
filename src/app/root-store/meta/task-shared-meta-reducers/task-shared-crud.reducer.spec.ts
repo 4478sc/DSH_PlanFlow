@@ -11,8 +11,9 @@ import { Project } from '../../../features/project/project.model';
 import { WorkContextType } from '../../../features/work-context/work-context.model';
 import { Action, ActionReducer } from '@ngrx/store';
 import { getDbDateStr } from '../../../util/get-db-date-str';
-import { IN_PROGRESS_TAG } from '../../../features/tag/tag.const';
+import { IN_PROGRESS_TAG, TODAY_TAG } from '../../../features/tag/tag.const';
 import { appStateFeatureKey } from '../../app-state/app-state.reducer';
+import { plannerFeatureKey } from '../../../features/planner/store/planner.reducer';
 import {
   createBaseState,
   createMockTag,
@@ -294,6 +295,52 @@ describe('taskSharedCrudMetaReducer', () => {
         mockReducer,
         baseState,
       );
+    });
+
+    it('keeps historical live-day behavior for an old addTask payload without today', () => {
+      const liveDay = '2027-01-16';
+      const replayState = {
+        ...baseState,
+        [appStateFeatureKey]: { todayStr: liveDay, startOfNextDayDiffMs: 0 },
+      };
+      const action = createAddTaskAction({ dueDay: liveDay });
+
+      const result = metaReducer(replayState, action) as RootState;
+
+      const todayTag = result[TAG_FEATURE_NAME].entities[TODAY_TAG.id] as Tag;
+      expect(todayTag.taskIds).toEqual(['task1']);
+      expect(result[plannerFeatureKey].days[liveDay]).toBeUndefined();
+    });
+
+    it('uses the captured logical day when replaying a dueDay task on a later day', () => {
+      const capturedDay = '2027-01-15';
+      const dueDay = '2027-01-16';
+      const replayState = {
+        ...baseState,
+        [appStateFeatureKey]: { todayStr: dueDay, startOfNextDayDiffMs: 0 },
+      };
+      const action = createAddTaskAction({ dueDay }, { today: capturedDay });
+
+      const result = metaReducer(replayState, action) as RootState;
+
+      const todayTag = result[TAG_FEATURE_NAME].entities[TODAY_TAG.id] as Tag;
+      expect(todayTag.taskIds).not.toContain('task1');
+      expect(result[plannerFeatureKey].days[dueDay]).toEqual(['task1']);
+    });
+
+    it('keeps a task in Today when the captured logical day matches its dueDay', () => {
+      const capturedDay = '2027-01-15';
+      const replayState = {
+        ...baseState,
+        [appStateFeatureKey]: { todayStr: '2027-01-16', startOfNextDayDiffMs: 0 },
+      };
+      const action = createAddTaskAction({ dueDay: capturedDay }, { today: capturedDay });
+
+      const result = metaReducer(replayState, action) as RootState;
+
+      const todayTag = result[TAG_FEATURE_NAME].entities[TODAY_TAG.id] as Tag;
+      expect(todayTag.taskIds).toEqual(['task1']);
+      expect(result[plannerFeatureKey].days[capturedDay]).toBeUndefined();
     });
 
     it('should not add task to planner days when due today (should go to TODAY tag instead)', () => {

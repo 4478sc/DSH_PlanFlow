@@ -69,6 +69,18 @@ import { TODAY_TAG } from '../../tag/tag.const';
 import { ADD_TASK_INLINE_BTN_SELECTOR } from '../add-task-inline/add-task-inline.const';
 import { getNextPlannerAddButton } from '../get-next-planner-add-button';
 import { IssueSyncStateService } from '../../issue/two-way-sync/issue-sync-state.service';
+import { selectPlannerState } from '../store/planner.selectors';
+import { selectTaskFeatureState } from '../../tasks/store/task.selectors';
+import { selectAllSectionsOrEmpty } from '../../section/store/section.selectors';
+import { selectTodayTagTaskIds } from '../../tag/store/tag.reducer';
+import {
+  hasSectionUnsectionedOrderHints,
+  projectPlannerDayOrder,
+} from '../../section/section-unsectioned-order.util';
+import {
+  applyPlannerVisibleOrder,
+  getVisiblePlannerIdsAfterMove,
+} from '../planner-visible-order.util';
 
 @Component({
   selector: 'planner-task',
@@ -112,6 +124,10 @@ export class PlannerTaskComponent implements OnInit, OnDestroy, AfterViewInit {
   private readonly _issueSyncState = inject(IssueSyncStateService);
   private _matDialog = inject(MatDialog);
   private _store = inject(Store);
+  private readonly _plannerState = this._store.selectSignal(selectPlannerState);
+  private readonly _taskState = this._store.selectSignal(selectTaskFeatureState);
+  private readonly _allSections = this._store.selectSignal(selectAllSectionsOrEmpty);
+  private readonly _todayTagTaskIds = this._store.selectSignal(selectTodayTagTaskIds);
   private _dateService = inject(DateService);
   private _dateAdapter = inject(DateAdapter);
   private _isTaskDeleteTriggered = false;
@@ -680,9 +696,38 @@ export class PlannerTaskComponent implements OnInit, OnDestroy, AfterViewInit {
               : moveTaskToBottomInTodayList(props);
       this._store.dispatch(action);
     } else {
-      this._store.dispatch(
-        PlannerActions.moveInList({ targetDay: day, fromIndex, toIndex }),
+      const visibleIds = rows
+        .map((row) => row.getAttribute('data-task-id'))
+        .filter((id): id is string => !!id);
+      const visibleAfter = getVisiblePlannerIdsAfterMove(
+        visibleIds,
+        this.task().id,
+        toIndex,
       );
+      const plannerState = this._plannerState();
+      const rawDayIds = plannerState?.days?.[day] ?? [];
+      const taskEntities = this._taskState()?.entities;
+      const projected = projectPlannerDayOrder({
+        day,
+        rawDayIds,
+        sections: this._allSections(),
+        getTask: (id) => taskEntities?.[id],
+        todayTaskIds: this._todayTagTaskIds(),
+        orderToken: plannerState?.unsectionedOrderTokens?.[day],
+      });
+      const nextDayIds = applyPlannerVisibleOrder(
+        projected,
+        visibleAfter,
+        this.task().id,
+      );
+      const sameAsRaw =
+        nextDayIds.length === rawDayIds.length &&
+        nextDayIds.every((id, index) => id === rawDayIds[index]);
+      if (hasSectionUnsectionedOrderHints(this._allSections(), day) || !sameAsRaw) {
+        this._store.dispatch(
+          PlannerActions.upsertPlannerDay({ day, taskIds: nextDayIds }),
+        );
+      }
     }
     this._restoreFocus(this.task().id, null, fallbackEl);
   }
