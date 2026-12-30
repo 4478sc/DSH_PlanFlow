@@ -1,0 +1,22 @@
+# Temporary free-runner queue control for the dedicated CI branch only.
+name: PlanFlow queue probe
+
+on:
+  push:
+    branches:
+      - ci/tomorrow-menu-49c26509
+
+permissions: {}
+
+concurrency:
+  group: planflow-queue-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: Echo runner probe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Echo
+        run: echo "PlanFlow queue probe ok"
