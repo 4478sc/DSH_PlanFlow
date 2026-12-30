@@ -13,6 +13,7 @@ import { MagicSideNavComponent } from './magic-side-nav.component';
 import { MagicNavConfigService } from './magic-nav-config.service';
 import { LayoutService } from '../layout/layout.service';
 import { TaskService } from '../../features/tasks/task.service';
+import { TomorrowPlanningTaskService } from '../../features/tomorrow-planning/tomorrow-planning-task.service';
 import { DataInitStateService } from '../../core/data-init/data-init-state.service';
 import { ScheduleExternalDragService } from '../../features/schedule/schedule-week/schedule-external-drag.service';
 import { NavActionItem, NavConfig, NavPluginItem } from './magic-side-nav.model';
@@ -93,6 +94,12 @@ describe('MagicSideNavComponent', () => {
           provide: TaskService,
           useValue: {
             focusFirstTaskIfVisible: jasmine.createSpy('focusFirstTaskIfVisible'),
+          },
+        },
+        {
+          provide: TomorrowPlanningTaskService,
+          useValue: {
+            scheduleForTomorrow: jasmine.createSpy('scheduleForTomorrow'),
           },
         },
         {

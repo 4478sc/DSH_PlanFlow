@@ -66,6 +66,7 @@ describe('TaskContextMenuInnerComponent', () => {
   beforeEach(async () => {
     taskService = jasmine.createSpyObj('TaskService', [
       'currentTaskId',
+      'trackedTaskIds',
       'selectedTaskId',
       'setSelectedId',
       'moveToProject',
@@ -78,6 +79,7 @@ describe('TaskContextMenuInnerComponent', () => {
       'moveToBottom',
     ]);
     taskService.currentTaskId.and.returnValue('some-id');
+    taskService.trackedTaskIds.and.returnValue([]);
     focusModeService = jasmine.createSpyObj<FocusModeService>('FocusModeService', [
       'tryStartSessionForTask',
     ]);
