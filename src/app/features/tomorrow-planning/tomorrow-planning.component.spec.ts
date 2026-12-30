@@ -1,12 +1,31 @@
-import { Component, NO_ERRORS_SCHEMA, input } from '@angular/core';
+import { Component, NO_ERRORS_SCHEMA, input, signal, viewChild } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { MatDialog } from '@angular/material/dialog';
-import { MatMenuModule } from '@angular/material/menu';
+import { MatMenu, MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
 import { MockStore, provideMockStore } from '@ngrx/store/testing';
 import { TranslateModule, TranslatePipe, TranslateService } from '@ngx-translate/core';
-import { BehaviorSubject } from 'rxjs';
+import { BehaviorSubject, of } from 'rxjs';
+import { DateAdapter } from '@angular/material/core';
+import { GlobalConfigService } from '../config/global-config.service';
+import { TaskViewCustomizerService } from '../task-view-customizer/task-view-customizer.service';
+import {
+  OPTIONS,
+  FILTER_OPTION_TYPE,
+  GROUP_OPTION_TYPE,
+  SORT_OPTION_TYPE,
+} from '../task-view-customizer/types';
+import { WorkContextService } from '../work-context/work-context.service';
+import { ProjectService } from '../project/project.service';
+import { TagService } from '../tag/tag.service';
+import { MenuTreeService } from '../menu-tree/menu-tree.service';
+import { LanguageService } from '../../core/language/language.service';
+import { DateTimeFormatService } from '../../core/date-time-format/date-time-format.service';
+import { ScheduledDateGroupPipe } from '../../ui/pipes/scheduled-date-group.pipe';
+import { CollapsibleComponent } from '../../ui/collapsible/collapsible.component';
+import { selectAllProjects } from '../project/store/project.selectors';
+import { selectStartOfNextDayDiffMs } from '../../root-store/app-state/app-state.selectors';
 import { DateService } from '../../core/date/date.service';
 import { LayoutService } from '../../core-ui/layout/layout.service';
 import { selectTodayStr } from '../../root-store/app-state/app-state.selectors';
@@ -22,8 +41,32 @@ import { Task, TaskWithSubTasks } from '../tasks/task.model';
 import { WorkContextType } from '../work-context/work-context.model';
 import { selectTomorrowPlanningTasksWithSubTasks } from './tomorrow-planning.selectors';
 import { TomorrowPlanningComponent } from './tomorrow-planning.component';
-import { TomorrowPlanningViewService } from './tomorrow-planning-view.service';
 import { getTomorrowDateStr } from './tomorrow-planning.util';
+import { TaskViewCustomizerState } from '../task-view-customizer/task-view-customizer-state';
+import { TomorrowPlanningViewService } from './tomorrow-planning-view.service';
+
+@Component({
+  selector: 'work-context-menu',
+  imports: [MatMenuModule],
+  template: '<mat-menu />',
+})
+class WorkContextMenuStubComponent {
+  readonly tomorrowDay = input<string>();
+  readonly menu = viewChild.required(MatMenu);
+}
+
+@Component({
+  selector: 'task-view-customizer-panel',
+  imports: [MatMenuModule],
+  template: '<mat-menu><button mat-menu-item>Filter</button></mat-menu>',
+})
+class CustomizerPanelStubComponent {
+  readonly displayOptions = input<TaskViewCustomizerState>();
+  private readonly _menu = viewChild(MatMenu);
+  get menu(): MatMenu | undefined {
+    return this._menu();
+  }
+}
 
 const TODAY = '2026-12-19';
 const TOMORROW = '2026-12-20';
@@ -46,6 +89,7 @@ class TaskListStubComponent {
   readonly listId = input<string>('');
   readonly listModelId = input<string>('');
   readonly isSortingDisabled = input(false);
+  readonly isDragDisabled = input(false);
 }
 
 const makeTask = (
@@ -54,6 +98,8 @@ const makeTask = (
 ): TaskWithSubTasks =>
   ({
     id,
+    title: id,
+    tagIds: [],
     subTasks: [],
     ...overrides,
   }) as unknown as TaskWithSubTasks;
@@ -137,6 +183,8 @@ const setup = async (options: SetupOptions = {}): Promise<SetupResult> => {
       provideMockStore({
         selectors: [
           { selector: selectTodayStr, value: TODAY },
+          { selector: selectStartOfNextDayDiffMs, value: 0 },
+          { selector: selectAllProjects, value: [] },
           {
             selector: selectTomorrowPlanningTasksWithSubTasks,
             value: options.tasks ?? [],
@@ -155,12 +203,25 @@ const setup = async (options: SetupOptions = {}): Promise<SetupResult> => {
       },
       { provide: PlannerService, useValue: plannerService },
       {
-        provide: TomorrowPlanningViewService,
+        provide: GlobalConfigService,
+        useValue: { cfg: () => ({ keyboard: { toggleTaskViewCustomizerPanel: 'C' } }) },
+      },
+      {
+        provide: WorkContextService,
         useValue: {
-          activate: jasmine.createSpy('activate'),
-          deactivate: jasmine.createSpy('deactivate'),
+          isActiveWorkContextProject$: of(false),
+          activeWorkContextTypeAndId$: of({
+            activeType: WorkContextType.TAG,
+            activeId: 'TODAY',
+          }),
         },
       },
+      { provide: DateAdapter, useValue: { getFirstDayOfWeek: () => 1 } },
+      { provide: ProjectService, useValue: {} },
+      { provide: TagService, useValue: { tagsInTreeOrder: signal([]) } },
+      { provide: MenuTreeService, useValue: {} },
+      { provide: LanguageService, useValue: { detect: () => 'en' } },
+      { provide: DateTimeFormatService, useValue: { textLocale: () => 'en' } },
     ],
   });
 
@@ -172,6 +233,10 @@ const setup = async (options: SetupOptions = {}): Promise<SetupResult> => {
         TranslatePipe,
         MsToStringPipe,
         RoundDurationPipe,
+        ScheduledDateGroupPipe,
+        CollapsibleComponent,
+        WorkContextMenuStubComponent,
+        CustomizerPanelStubComponent,
       ],
       schemas: [NO_ERRORS_SCHEMA],
       styles: [''],
@@ -215,6 +280,58 @@ const setup = async (options: SetupOptions = {}): Promise<SetupResult> => {
 };
 
 describe('TomorrowPlanningComponent', () => {
+  it('opens the same visible filter menu from the global shortcut request', async () => {
+    const { fixture } = await setup();
+    const trigger = fixture.debugElement
+      .query(By.css('.task-filter-btn'))
+      .injector.get(MatMenuTrigger);
+    const openMenu = spyOn(trigger, 'openMenu');
+    TestBed.inject(TomorrowPlanningViewService).requestOpenCustomizer();
+    expect(openMenu).toHaveBeenCalledTimes(1);
+  });
+  it('applies independent sorting, grouping and filtering, then returns to section order', async () => {
+    const z = makeTask('z', { priority: 1 });
+    const a = makeTask('a', { priority: 3 });
+    const m = makeTask('m', { priority: 3 });
+    const { fixture, settle } = await setup({
+      tasks: [z, a, m],
+      sections: [makeSection('section', ['m', 'a'])],
+    });
+    const lists = (): TaskListStubComponent[] =>
+      fixture.debugElement
+        .queryAll(By.directive(TaskListStubComponent))
+        .map((el) => el.componentInstance);
+    const order = (): unknown[][] => lists().map((list) => [...list.tasks()]);
+    const local = fixture.componentInstance['customizer'];
+    const today = TestBed.inject(TaskViewCustomizerService);
+    const nameSort = OPTIONS.sort.list.find(
+      (option) => option.type === SORT_OPTION_TYPE.name,
+    )!;
+    // A change on the previous context must neither drive Tomorrow nor be reset by it.
+    today.setSort(nameSort);
+    expect(order()).toEqual([[z], [m, a]]);
+    local.setSort(nameSort);
+    await settle();
+    expect(order()).toEqual([[a, m, z]]);
+    expect(lists()[0].isDragDisabled()).toBeTrue();
+    local.setFilter({
+      ...OPTIONS.filter.list.find(
+        (option) => option.type === FILTER_OPTION_TYPE.priority,
+      )!,
+      preset: '3',
+    });
+    local.setGroup(
+      OPTIONS.group.list.find((option) => option.type === GROUP_OPTION_TYPE.project)!,
+    );
+    await settle();
+    expect(order()).toEqual([[a, m]]);
+    expect(fixture.nativeElement.querySelector('collapsible.is-group')).not.toBeNull();
+    local.resetAll();
+    await settle();
+    expect(order()).toEqual([[z], [m, a]]);
+    expect(lists()[0].isDragDisabled()).toBeFalse();
+    expect(today.selectedSort()).toBe(nameSort);
+  });
   describe('planner day load', () => {
     it('shows Planned / Available for the logical tomorrow from the planner day', async () => {
       const { fixture, plannerService, sectionService } = await setup({

@@ -18,6 +18,7 @@ import { DialogFullscreenMarkdownComponent } from '../../ui/dialog-fullscreen-ma
 import { OverlayContainer } from '@angular/cdk/overlay';
 import { TaskViewCustomizerService } from '../../features/task-view-customizer/task-view-customizer.service';
 import { signal } from '@angular/core';
+import { TomorrowPlanningViewService } from '../../features/tomorrow-planning/tomorrow-planning-view.service';
 import { Observable, of, Subject } from 'rxjs';
 
 const PLUGIN_SHORTCUT_CFG_KEY = 'plugin_automations:r1';
@@ -116,6 +117,27 @@ describe('ShortcutService', () => {
       await service.handleKeyDown(ev);
 
       expect(mockTaskViewCustomizerService.requestOpenMenu).toHaveBeenCalledTimes(1);
+    });
+
+    it('routes the configured shortcut only to Tomorrow without stealing input or dialog keys', async () => {
+      const tomorrow = TestBed.inject(TomorrowPlanningViewService);
+      tomorrow.activate('2026-12-20');
+      const request = spyOn(tomorrow, 'requestOpenCustomizer');
+      mockConfigService.cfg.set({ keyboard: { toggleTaskViewCustomizerPanel: 'V' } });
+      const send = async (target: HTMLElement, code = 'KeyV'): Promise<boolean> => {
+        const ev = new KeyboardEvent('keydown', { code, cancelable: true });
+        Object.defineProperty(ev, 'target', { value: target });
+        await service.handleKeyDown(ev);
+        return ev.defaultPrevented;
+      };
+      expect(await send(document.body, 'KeyC')).toBeFalse();
+      expect(await send(document.createElement('input'))).toBeFalse();
+      mockMatDialog.openDialogs = [{}];
+      expect(await send(document.body)).toBeFalse();
+      mockMatDialog.openDialogs = [];
+      expect(await send(document.body)).toBeTrue();
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(mockTaskViewCustomizerService.requestOpenMenu).not.toHaveBeenCalled();
     });
 
     it('should NOT navigate to schedule if TaskShortcutService handled Shift+S', () => {

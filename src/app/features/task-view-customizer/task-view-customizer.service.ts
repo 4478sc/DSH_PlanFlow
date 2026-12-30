@@ -48,6 +48,7 @@ import { LS } from '../../core/persistence/storage-keys.const';
 import { LanguageService } from 'src/app/core/language/language.service';
 import { TranslateService } from '@ngx-translate/core';
 import { T } from '../../t.const';
+import { TaskViewCustomizerState } from './task-view-customizer-state';
 
 const GROUP_OPTIONS_NO_PROJECT = OPTIONS.group.list.filter(
   (opt) => opt.type !== GROUP_OPTION_TYPE.project,
@@ -89,7 +90,7 @@ export interface CustomizedUndoneTasks {
 }
 
 @Injectable({ providedIn: 'root' })
-export class TaskViewCustomizerService {
+export class TaskViewCustomizerService extends TaskViewCustomizerState {
   private store = inject(Store);
   private _workContextService = inject(WorkContextService);
   private _dateAdapter = inject(DateAdapter);
@@ -115,11 +116,6 @@ export class TaskViewCustomizerService {
   private _collator: Intl.Collator | null = null;
   private _collatorLocale: string | null = null;
 
-  public selectedSort = signal<SortOption>(DEFAULT_OPTIONS.sort);
-  public selectedGroup = signal<GroupOption>(DEFAULT_OPTIONS.group);
-  public selectedFilter = signal<FilterOption>(DEFAULT_OPTIONS.filter);
-  public collapsedGroupIds = signal<string[]>([]);
-
   // The customizer is a menu anchored to the header's filter button, so the
   // keyboard shortcut can only ask that button to open it.
   private readonly _openMenuRequest$ = new Subject<void>();
@@ -129,21 +125,13 @@ export class TaskViewCustomizerService {
     this._openMenuRequest$.next();
   }
 
-  isCustomized = computed(() => {
-    return [
-      this.selectedSort().type,
-      this.selectedGroup().type,
-      this.selectedFilter().type,
-    ].some((x) => x !== null);
-  });
-
   private _isInProject = toSignal(this._workContextService.isActiveWorkContextProject$, {
     initialValue: false,
   });
 
   // "Group By: Project" would collapse into a single group inside a single-project
   // view, so offer it only for tag contexts. See issue #7279.
-  availableGroupOptions = computed(() =>
+  override readonly availableGroupOptions = computed(() =>
     this._isInProject() ? GROUP_OPTIONS_NO_PROJECT : OPTIONS.group.list,
   );
 
@@ -153,6 +141,7 @@ export class TaskViewCustomizerService {
   private _currentContextKey: string | null = null;
 
   constructor() {
+    super();
     this._initProjects();
 
     // Load stored customizations for the active work context, and reset to
@@ -182,16 +171,8 @@ export class TaskViewCustomizerService {
     });
   }
 
-  toggleGroupExpansion(groupId: string): void {
-    const current = this.collapsedGroupIds();
-    if (current.includes(groupId)) {
-      this.collapsedGroupIds.set(current.filter((id) => id !== groupId));
-    } else {
-      this.collapsedGroupIds.set([...current, groupId]);
-    }
-  }
-
   private _allProjects: Project[] = [];
+  private readonly _projectsRevision = signal(0);
   private _projectsLoaded = false;
 
   /**
@@ -218,6 +199,7 @@ export class TaskViewCustomizerService {
         .pipe(takeUntilDestroyed())
         .subscribe((projects) => {
           this._allProjects = projects;
+          this._projectsRevision.update((revision) => revision + 1);
         });
       this._projectsLoaded = true;
     }
@@ -296,38 +278,9 @@ export class TaskViewCustomizerService {
     ]).pipe(
       map(([tasks, sort, group, filter, , ctx]) => {
         const criteria = this._toCriteria(filter);
-        const isDefaultFilter = !criteria;
-        const isDefaultSort = !sort.type;
-        const isDefaultGroup = !group.type;
-
-        if (isDefaultFilter && isDefaultSort && isDefaultGroup) {
-          return { result: { list: tasks }, isDefault: true };
-        }
-
-        const filtered = criteria
-          ? tasks.filter((task) => matchesTaskCriteria(task, criteria, ctx))
-          : tasks;
-        const sorted = isDefaultSort
-          ? filtered
-          : this.applySort(filtered, sort.type, sort.order);
-        const grouped = !isDefaultGroup
-          ? this.applyGrouping(sorted, group.type)
-          : undefined;
-        const groupTagIdByKey =
-          grouped && group.type === GROUP_OPTION_TYPE.tag
-            ? this._buildGroupTagIdByKey(grouped)
-            : undefined;
-        const groups = grouped
-          ? this._orderGroupKeys(grouped, group.type).map((key) => ({
-              key,
-              tasks: grouped[key],
-              tagId: groupTagIdByKey?.[key] ?? null,
-            }))
-          : undefined;
-
         return {
-          result: { list: sorted, grouped, groups, groupTagIdByKey },
-          isDefault: false,
+          result: this._projectTasks(tasks, sort, group, criteria, ctx),
+          isDefault: !criteria && !sort.type && !group.type,
         };
       }),
       // Emit the default (uncustomized) list synchronously, but keep the
@@ -343,6 +296,53 @@ export class TaskViewCustomizerService {
         isDefault ? of(result) : of(result).pipe(observeOn(animationFrameScheduler)),
       ),
     );
+  }
+
+  /** Apply the same view rules without reading or writing the active work context's options. */
+  projectIndependentTasks(
+    tasks: TaskWithSubTasks[],
+    options: TaskViewCustomizerState,
+  ): CustomizedUndoneTasks {
+    // Track project renames/additions for project filters and group labels.
+    this._projectsRevision();
+    return this._projectTasks(
+      tasks,
+      options.selectedSort(),
+      options.selectedGroup(),
+      this._toCriteria(options.selectedFilter()),
+      this._criteriaCtx(),
+      true,
+    );
+  }
+
+  private _projectTasks(
+    tasks: TaskWithSubTasks[],
+    sort: SortOption,
+    group: GroupOption,
+    criteria: TaskCriteria | null,
+    ctx: ReturnType<typeof createTaskCriteriaCtx>,
+    isIndependent = false,
+  ): CustomizedUndoneTasks {
+    if (!criteria && !sort.type && !group.type) return { list: tasks };
+    const filtered = criteria
+      ? tasks.filter((task) => matchesTaskCriteria(task, criteria, ctx))
+      : tasks;
+    const sorted = sort.type ? this.applySort(filtered, sort.type, sort.order) : filtered;
+    const grouped = group.type
+      ? this.applyGrouping(sorted, group.type, isIndependent)
+      : undefined;
+    const groupTagIdByKey =
+      grouped && group.type === GROUP_OPTION_TYPE.tag && !isIndependent
+        ? this._buildGroupTagIdByKey(grouped)
+        : undefined;
+    const groups = grouped
+      ? this._orderGroupKeys(grouped, group.type).map((key) => ({
+          key,
+          tasks: grouped[key],
+          tagId: groupTagIdByKey?.[key] ?? null,
+        }))
+      : undefined;
+    return { list: sorted, grouped, groups, groupTagIdByKey };
   }
 
   /**
@@ -421,9 +421,10 @@ export class TaskViewCustomizerService {
   private applyGrouping(
     tasks: TaskWithSubTasks[],
     groupType: GROUP_OPTION_TYPE | null,
+    isIndependent = false,
   ): Record<string, TaskWithSubTasks[]> {
     if (groupType === GROUP_OPTION_TYPE.tag) {
-      return this._groupByTag(tasks);
+      return this._groupByTag(tasks, isIndependent);
     }
 
     return tasks.reduce(
@@ -554,7 +555,10 @@ export class TaskViewCustomizerService {
     return out;
   }
 
-  private _groupByTag(tasks: TaskWithSubTasks[]): Record<string, TaskWithSubTasks[]> {
+  private _groupByTag(
+    tasks: TaskWithSubTasks[],
+    isIndependent: boolean,
+  ): Record<string, TaskWithSubTasks[]> {
     const tagById = new Map(this._allTags().map((tag) => [tag.id, tag]));
     const groupedByTagId = new Map<string, TaskWithSubTasks[]>();
     const unknownTagTasks: TaskWithSubTasks[] = [];
@@ -563,6 +567,7 @@ export class TaskViewCustomizerService {
     // just repeat the whole list (#9630). TODAY is virtual and never in tagIds,
     // so this is a no-op there.
     const contextTagId =
+      !isIndependent &&
       this._workContextService.activeWorkContextType === WorkContextType.TAG
         ? this._workContextService.activeWorkContextId
         : undefined;
@@ -603,32 +608,6 @@ export class TaskViewCustomizerService {
     }
 
     return grouped;
-  }
-
-  setSort(val: SortOption): void {
-    const current = this.selectedSort();
-    const isSame = val.type === current.type;
-    const next = {
-      ...val,
-      ...(isSame && {
-        order: current.order === SORT_ORDER.ASC ? SORT_ORDER.DESC : SORT_ORDER.ASC,
-      }),
-    };
-    this.selectedSort.set(next);
-  }
-
-  setGroup(val: GroupOption): void {
-    this.selectedGroup.set(val);
-  }
-
-  setFilter(val: FilterOption): void {
-    this.selectedFilter.set(val);
-  }
-
-  resetAll(): void {
-    this.setSort(DEFAULT_OPTIONS.sort);
-    this.setGroup(DEFAULT_OPTIONS.group);
-    this.setFilter(DEFAULT_OPTIONS.filter);
   }
 
   /**

@@ -29,6 +29,10 @@
   padding-bottom: var(--s);
 }
 
+.task-filter-btn.is-customized {
+  color: var(--c-accent);
+}
+
 .tomorrow-load {
   margin-inline-end: auto;
   color: var(--text-color-muted);

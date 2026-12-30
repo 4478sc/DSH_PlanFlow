@@ -172,6 +172,7 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
   isHideDone = input(false);
   isHideAll = input(false);
   isSortingDisabled = input(false);
+  isDragDisabled = input(false);
 
   listId = input.required<TaskListId>();
   listModelId = input.required<ListModelId>();
@@ -295,7 +296,7 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
     // TODO this gets called very often for nested lists. Maybe there are possibilities to optimize
     // A section dragged by its header (see the work view's acceptSectionDragOnly)
     // is not a task: no task list takes it, so it snaps back (#10866).
-    if (drag.data && 'contextType' in drag.data) return false;
+    if (this.isDragDisabled() || (drag.data && 'contextType' in drag.data)) return false;
     // A view's lists come first: whatever list was open before must not
     // matter. Rows move only between a view's lists, one task at a time (a
     // multi-selection is moved by keyboard); the done rows take no drops.
@@ -486,6 +487,7 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
       TaskWithSubTasks | SearchResultItem
     >,
   ): Promise<void> {
+    if (this.isDragDisabled()) return;
     const srcListData = ev.previousContainer.data;
     const targetListData = ev.container.data;
     const draggedTask = ev.item.data;
@@ -661,7 +663,9 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
       draggedTask as TaskWithSubTasks,
     );
 
-    this._taskViewCustomizerService.setSort(DEFAULT_OPTIONS.sort);
+    if (!this._tomorrowPlanningView.isActive()) {
+      this._taskViewCustomizerService.setSort(DEFAULT_OPTIONS.sort);
+    }
   }
 
   private _isListGroupDrag(): boolean {

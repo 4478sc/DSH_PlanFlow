@@ -336,8 +336,22 @@ export class ShortcutService {
       ev.preventDefault();
       this._layoutService.toggleNotes();
     } else if (checkKeyCombo(ev, keys.toggleTaskViewCustomizerPanel)) {
+      // Unlike some global shortcuts, this menu must not steal even a custom
+      // Meta binding from an editor or an open dialog/menu.
+      if (
+        ev.repeat ||
+        ev.isComposing ||
+        isInputElement(el) ||
+        hasBlockingOverlay ||
+        this._isEventFromOverlay(ev)
+      )
+        return;
       ev.preventDefault();
-      this._taskViewCustomizerService.requestOpenMenu();
+      if (this._tomorrowPlanningView.isActive()) {
+        this._tomorrowPlanningView.requestOpenCustomizer();
+      } else {
+        this._taskViewCustomizerService.requestOpenMenu();
+      }
     } else if (checkKeyCombo(ev, keys.toggleIssuePanel)) {
       ev.preventDefault();
       this._layoutService.toggleAddTaskPanel();
