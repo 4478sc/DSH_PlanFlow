@@ -1,4 +1,5 @@
 import { computed, Injectable, signal } from '@angular/core';
+import { Subject } from 'rxjs';
 import { getTomorrowPlanningContextId } from '../section/section-daypart.util';
 
 /**
@@ -11,6 +12,12 @@ import { getTomorrowPlanningContextId } from '../section/section-daypart.util';
 export class TomorrowPlanningViewService {
   private readonly _isActive = signal(false);
   private readonly _tomorrowStr = signal('');
+  private readonly _openCustomizerRequest$ = new Subject<void>();
+  readonly openCustomizerRequest$ = this._openCustomizerRequest$.asObservable();
+
+  requestOpenCustomizer(): void {
+    this._openCustomizerRequest$.next();
+  }
 
   readonly isActive = this._isActive.asReadonly();
   readonly tomorrowStr = this._tomorrowStr.asReadonly();

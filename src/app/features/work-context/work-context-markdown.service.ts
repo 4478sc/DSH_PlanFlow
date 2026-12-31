@@ -41,7 +41,17 @@ export class WorkContextMarkdownService {
     contextTitle?: string | null;
   }> {
     const { tasks, contextTitle } = await this._loadTasks(contextId, isProjectContext);
+    return this.getMarkdownForTasks(tasks, contextTitle);
+  }
 
+  getMarkdownForTasks(
+    tasks: readonly TaskWithSubTasks[],
+    contextTitle: string | null,
+  ): {
+    status: 'empty' | 'ok';
+    markdown?: string;
+    contextTitle: string | null;
+  } {
     if (!tasks.length) {
       return { status: 'empty', contextTitle };
     }
@@ -135,7 +145,7 @@ export class WorkContextMarkdownService {
     return unique;
   }
 
-  private _buildMarkdownChecklist(tasks: TaskWithSubTasks[]): string {
+  private _buildMarkdownChecklist(tasks: readonly TaskWithSubTasks[]): string {
     const lines: string[] = [];
 
     tasks.forEach((task) => {

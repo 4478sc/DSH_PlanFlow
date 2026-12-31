@@ -4,6 +4,7 @@ import {
   computed,
   inject,
   Injector,
+  input,
   ViewChild,
 } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
@@ -19,6 +20,7 @@ import { MatMenuModule, MatMenu } from '@angular/material/menu';
 import { MatIconModule } from '@angular/material/icon';
 import { MatDividerModule } from '@angular/material/divider';
 import { TaskViewCustomizerService } from '../task-view-customizer.service';
+import { TaskViewCustomizerState } from '../task-view-customizer-state';
 import { TagService } from '../../tag/tag.service';
 import { TranslatePipe } from '@ngx-translate/core';
 import { T } from 'src/app/t.const';
@@ -59,7 +61,11 @@ import { ChipListInputComponent } from '../../../ui/chip-list-input/chip-list-in
   ],
 })
 export class TaskViewCustomizerPanelComponent {
-  customizerService = inject(TaskViewCustomizerService);
+  readonly displayOptions = input<TaskViewCustomizerState>();
+  protected readonly workContextCustomizer = inject(TaskViewCustomizerService);
+  protected readonly customizerService = computed(
+    () => this.displayOptions() ?? this.workContextCustomizer,
+  );
   private _tagService = inject(TagService);
   private _injector = inject(Injector);
   private _workContextService = inject(WorkContextService);
@@ -76,7 +82,7 @@ export class TaskViewCustomizerPanelComponent {
   allTags = this._tagService.tagsNoMyDayAndNoListInTreeOrder;
 
   tagFilterIds = computed(() => {
-    const filter = this.customizerService.selectedFilter();
+    const filter = this.customizerService().selectedFilter();
     if (filter.type !== FILTER_OPTION_TYPE.tag) {
       return [];
     }
@@ -85,7 +91,7 @@ export class TaskViewCustomizerPanelComponent {
   });
 
   tagFilterMode = computed(
-    () => this.customizerService.selectedFilter().tagFilterMode ?? 'OR',
+    () => this.customizerService().selectedFilter().tagFilterMode ?? 'OR',
   );
 
   addTagFilter(tagId: string): void {
@@ -97,21 +103,21 @@ export class TaskViewCustomizerPanelComponent {
   }
 
   setTagFilterMode(mode: 'OR' | 'AND'): void {
-    const filter = this.customizerService.selectedFilter();
+    const filter = this.customizerService().selectedFilter();
     if (filter.type === FILTER_OPTION_TYPE.tag) {
-      this.customizerService.setFilter({ ...filter, tagFilterMode: mode });
+      this.customizerService().setFilter({ ...filter, tagFilterMode: mode });
     }
   }
 
   private updateTagIds(tagIds: string[]): void {
-    const filter = this.customizerService.selectedFilter();
+    const filter = this.customizerService().selectedFilter();
     const tagFilter = OPTIONS.filter.list.find((x) => x.type === FILTER_OPTION_TYPE.tag);
     if (!tagFilter) return;
     if (!tagIds.length) {
-      this.customizerService.setFilter(DEFAULT_OPTIONS.filter);
+      this.customizerService().setFilter(DEFAULT_OPTIONS.filter);
       return;
     }
-    this.customizerService.setFilter({
+    this.customizerService().setFilter({
       ...tagFilter,
       preset: null,
       tagIds,
@@ -120,16 +126,16 @@ export class TaskViewCustomizerPanelComponent {
   }
 
   onFilterSelect(filter: FilterOption): void {
-    this.customizerService.setFilter(filter);
+    this.customizerService().setFilter(filter);
   }
 
   onFilterInputChange(filterType: FILTER_OPTION_TYPE, value: string | null): void {
-    if (!value) return this.customizerService.setFilter(DEFAULT_OPTIONS.filter);
+    if (!value) return this.customizerService().setFilter(DEFAULT_OPTIONS.filter);
 
     const foundFilter = OPTIONS.filter.list.find((x) => x.type === filterType);
     if (!foundFilter) return;
 
-    this.customizerService.setFilter({ ...foundFilter, preset: value });
+    this.customizerService().setFilter({ ...foundFilter, preset: value });
   }
 
   onFilterWithValue(val: {
@@ -139,11 +145,11 @@ export class TaskViewCustomizerPanelComponent {
     const foundFilter = OPTIONS.filter.list.find((x) => x.type === val.filterType);
     if (!foundFilter) return;
 
-    this.customizerService.setFilter({ ...foundFilter, preset: val.preset });
+    this.customizerService().setFilter({ ...foundFilter, preset: val.preset });
   }
 
   onResetAll(): void {
-    this.customizerService.resetAll();
+    this.customizerService().resetAll();
   }
 
   /** Opens the create-view dialog prefilled with this list's filter and sort. */
@@ -152,7 +158,7 @@ export class TaskViewCustomizerPanelComponent {
       firstValueFrom(this._workContextService.activeWorkContext$),
       firstValueFrom(this._workContextService.undoneTasks$),
     ]);
-    const { board, hints } = this.customizerService.buildViewFromList(
+    const { board, hints } = this.workContextCustomizer.buildViewFromList(
       {
         type: list.type,
         id: list.id,

@@ -122,6 +122,33 @@ export const selectTomorrowPlanningTasksWithSubTasks = createSelector(
 );
 
 /**
+ * Bulk unplan includes explicitly planned nested subtasks too. Don't let a
+ * stale planner row clear a task actually scheduled for another day.
+ */
+export const selectTomorrowUnplannableTasks = createSelector(
+  selectPlannerState,
+  selectTaskSchedulingSnapshot,
+  selectTodayStr,
+  selectStartOfNextDayDiffMs,
+  selectTodayTagTaskIds,
+  (planner, tasks, today, offset, todayOrder) => {
+    const day = getTomorrowDateStr(today);
+    if (!day) return { day, taskIds: [] };
+    const planned = new Set(planner?.days?.[day] ?? []);
+    const todayIds = new Set(todayOrder);
+    const taskIds = tasks
+      .filter((task) => {
+        if (task.isDone) return false;
+        if (task.dueWithTime) return isTodayWithOffset(task.dueWithTime, day, offset);
+        if (task.dueDay) return task.dueDay === day;
+        return planned.has(task.id) && !todayIds.has(task.id);
+      })
+      .map((task) => task.id);
+    return { day, taskIds };
+  },
+);
+
+/**
  * True while today's date-scoped Tomorrow plan still has a target section,
  * task move, or consumed-source cleanup waiting for Today. Drives a sync-aware
  * reconciliation effect so a plan that

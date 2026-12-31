@@ -5,13 +5,14 @@ import {
   computed,
   effect,
   inject,
+  viewChild,
 } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
-import { MatMenuModule } from '@angular/material/menu';
+import { MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
 import { MatIcon } from '@angular/material/icon';
 import { MatButton, MatIconButton } from '@angular/material/button';
 import { MatTooltip } from '@angular/material/tooltip';
-import { TranslatePipe, TranslateService } from '@ngx-translate/core';
+import { TranslatePipe } from '@ngx-translate/core';
 import { Store } from '@ngrx/store';
 import { toObservable, toSignal, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
@@ -26,6 +27,12 @@ import { T } from '../../t.const';
 import { LayoutService } from '../../core-ui/layout/layout.service';
 import { TaskListComponent } from '../tasks/task-list/task-list.component';
 import { CollapsibleComponent } from '../../ui/collapsible/collapsible.component';
+import { WorkContextMenuComponent } from '../../core-ui/work-context-menu/work-context-menu.component';
+import { GlobalConfigService } from '../config/global-config.service';
+import { TaskViewCustomizerPanelComponent } from '../task-view-customizer/task-view-customizer-panel/task-view-customizer-panel.component';
+import { TaskViewCustomizerService } from '../task-view-customizer/task-view-customizer.service';
+import { TaskViewCustomizerState } from '../task-view-customizer/task-view-customizer-state';
+import { ScheduledDateGroupPipe } from '../../ui/pipes/scheduled-date-group.pipe';
 import { DialogPromptComponent } from '../../ui/dialog-prompt/dialog-prompt.component';
 import { DialogConfirmComponent } from '../../ui/dialog-confirm/dialog-confirm.component';
 import { DIALOG_AUTO_FOCUS_TYPING } from '../../util/dialog-auto-focus';
@@ -63,12 +70,14 @@ import { getTomorrowDateStr } from './tomorrow-planning.util';
     TranslatePipe,
     MsToStringPipe,
     RoundDurationPipe,
+    WorkContextMenuComponent,
+    TaskViewCustomizerPanelComponent,
+    ScheduledDateGroupPipe,
   ],
 })
 export class TomorrowPlanningComponent {
   private readonly _store = inject(Store);
   private readonly _matDialog = inject(MatDialog);
-  private readonly _translateService = inject(TranslateService);
   private readonly _destroyRef = inject(DestroyRef);
   private readonly _tomorrowPlanningView = inject(TomorrowPlanningViewService);
   private readonly _dateService = inject(DateService);
@@ -76,10 +85,10 @@ export class TomorrowPlanningComponent {
   readonly sectionService = inject(SectionService);
   readonly layoutService = inject(LayoutService);
 
-  private readonly _todayStr = toSignal(this._store.select(selectTodayStr), {
+  protected readonly todayStr = toSignal(this._store.select(selectTodayStr), {
     initialValue: this._dateService.todayStr(),
   });
-  readonly tomorrowStr = computed(() => getTomorrowDateStr(this._todayStr()));
+  readonly tomorrowStr = computed(() => getTomorrowDateStr(this.todayStr()));
 
   readonly plannerDay = toSignal(
     toObservable(this.tomorrowStr).pipe(
@@ -113,10 +122,20 @@ export class TomorrowPlanningComponent {
 
   tasksBySection = computed(() => groupTasksBySection(this.tasks(), this.sections()));
 
-  // Today's sectioned WorkView shows the same message only when the customizer
-  // is off and sections exist; the tip hides unless no-section is empty.
-  // Tomorrow has no customizer, so planned undone tasks with an empty
-  // no-section list are the equivalent state requested for this view.
+  protected readonly customizer = new TaskViewCustomizerState();
+  private readonly _customizerService = inject(TaskViewCustomizerService);
+  private readonly _customizerMenuTrigger = viewChild('customizerMenuTrigger', {
+    read: MatMenuTrigger,
+  });
+  protected readonly customizerKey = computed(
+    () => this._configService.cfg()?.keyboard.toggleTaskViewCustomizerPanel,
+  );
+  private readonly _configService = inject(GlobalConfigService);
+  protected readonly customizedTasks = computed(() =>
+    this._customizerService.projectIndependentTasks(this.tasks(), this.customizer),
+  );
+
+  // In the default view, retain the section drop target even when it is empty.
   readonly isAllPlannedTasksInSections = computed(
     () => this.tasks().length > 0 && this.tasksBySection().noSection.length === 0,
   );
@@ -125,6 +144,9 @@ export class TomorrowPlanningComponent {
     // Activate synchronously so children that inject the view state (task
     // rows, the drag layer) see the planning-only mode on their first render.
     this._tomorrowPlanningView.activate(this.tomorrowStr());
+    this._tomorrowPlanningView.openCustomizerRequest$
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this._customizerMenuTrigger()?.openMenu());
     effect(() => {
       const dayStr = this.tomorrowStr();
       if (dayStr) {
@@ -145,33 +167,6 @@ export class TomorrowPlanningComponent {
 
   showAddTaskBar(): void {
     this.layoutService.showAddTaskBar();
-  }
-
-  createDaypartSections(): void {
-    const dayStr = this.tomorrowStr();
-    if (!dayStr) return;
-    this.sectionService.createTomorrowDaypartSections(dayStr, [
-      this._translateService.instant(T.MH.DAYPART_MORNING),
-      this._translateService.instant(T.MH.DAYPART_AFTERNOON),
-      this._translateService.instant(T.MH.DAYPART_EVENING),
-    ]);
-  }
-
-  addSection(): void {
-    const dayStr = this.tomorrowStr();
-    if (!dayStr) return;
-    this._matDialog
-      .open(DialogPromptComponent, {
-        data: { placeholder: T.WW.ADD_SECTION_TITLE },
-        autoFocus: DIALOG_AUTO_FOCUS_TYPING,
-      })
-      .afterClosed()
-      .pipe(takeUntilDestroyed(this._destroyRef))
-      .subscribe((title: string | undefined) => {
-        if (typeof title === 'string' && title.trim()) {
-          this.sectionService.addTomorrowSection(title, dayStr);
-        }
-      });
   }
 
   editSection(section: Section): void {

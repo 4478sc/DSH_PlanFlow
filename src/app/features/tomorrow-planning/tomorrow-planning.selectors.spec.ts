@@ -3,6 +3,7 @@ import { getTomorrowDateStr } from './tomorrow-planning.util';
 import {
   selectHasPendingTomorrowSectionRollover,
   selectTomorrowPlanningTaskIds,
+  selectTomorrowUnplannableTasks,
 } from './tomorrow-planning.selectors';
 import {
   getTomorrowPlanningContextId,
@@ -128,6 +129,35 @@ describe('selectTomorrowPlanningTaskIds', () => {
     );
 
     expect(ids).toEqual(['u1', 'x', 'u2', 'timed']);
+  });
+});
+
+describe('selectTomorrowUnplannableTasks', () => {
+  it('targets only unfinished logical Tomorrow tasks, including explicitly planned children', () => {
+    const timed = parseDbDateStr(TOMORROW).getTime() + NINE_HOURS_MS;
+    const result = selectTomorrowUnplannableTasks.projector(
+      {
+        days: { [TOMORROW]: ['today', 'legacy-today', 'planner-only', 'other'] },
+        addPlannedTasksDialogLastShown: undefined,
+      },
+      [
+        snap('today', { dueDay: TODAY }),
+        snap('legacy-today'),
+        snap('planner-only'),
+        snap('parent', { dueDay: TOMORROW }),
+        snap('child', { parentId: 'parent', dueDay: TOMORROW }),
+        snap('timed', { dueWithTime: timed }),
+        snap('other', { dueDay: '2026-05-03' }),
+        snap('done', { dueDay: TOMORROW, isDone: true }),
+      ],
+      TODAY,
+      0,
+      ['today', 'legacy-today'],
+    );
+    expect(result).toEqual({
+      day: TOMORROW,
+      taskIds: ['planner-only', 'parent', 'child', 'timed'],
+    });
   });
 });
 

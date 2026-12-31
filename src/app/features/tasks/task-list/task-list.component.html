@@ -47,7 +47,9 @@
       cdkDrag
       [cdkDragStartDelay]="dragDelayForTouch()"
       [cdkDragLockAxis]="isXs() ? 'y' : ''"
-      [cdkDragDisabled]="listModelId() === 'LATER_TODAY' || isTouchSelectionMode()"
+      [cdkDragDisabled]="
+        isDragDisabled() || listModelId() === 'LATER_TODAY' || isTouchSelectionMode()
+      "
       [cdkDragData]="task"
       [class.multi-drag-source]="
         !isInView && multiDrag.isListGroupDrag() && multiDrag.draggedIds().has(task.id)

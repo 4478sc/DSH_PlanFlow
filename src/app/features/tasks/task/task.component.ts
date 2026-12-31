@@ -895,7 +895,12 @@ export class TaskComponent implements OnDestroy, AfterViewInit {
     // a manual reorder can't take effect — skip it to avoid emitting a spurious
     // taskIds-reorder op that would sync to other devices. Done subtasks and
     // backlog tasks are not auto-sorted, so they stay reorderable.
-    if (t.isDone && !t.parentId && !this.isBacklog()) {
+    // The normal move service uses the retained Today/project ordering, even
+    // when a nested subtask crosses the first/last position of its parent.
+    if (
+      this.tomorrowPlanningView.isActive() ||
+      (t.isDone && !t.parentId && !this.isBacklog())
+    ) {
       return;
     }
     move(t.id, t.parentId, this.isBacklog());
